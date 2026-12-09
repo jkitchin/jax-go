@@ -1,6 +1,6 @@
 # Notebooks
 
-Executed notebooks with prose, math and figures. Notebooks 01–06, 14 and 15 show how jaxglobal works and how it performs; 07–13 write the
+Executed notebooks with prose, math and figures. Notebooks 01–06, 14 and 15 show how jaxglobal works and how it performs; 16 applies it to a process flowsheet built with difflow; 07–13 write the
 same optimization models in Pyomo and as plain Python/JAX functions for jaxglobal, solve both, and compare objective, certified
 bound, time and status, with Pyomo's strengths (integers, mature solvers, sparse structure, duals, ecosystem) discussed alongside
 jaxglobal's.
@@ -17,6 +17,12 @@ jaxglobal's.
 | `06-gaussian-processes.ipynb` | Optimizing over trained Gaussian processes, after Schweidtmann et al. (2021), with the kernels from `jaxglobal.kernels` and the mean, standard deviation, EI and PI from `jaxglobal.gp` (8 to 45 times fewer nodes than the `jnp` formulas, and everything certified): GP-mean minimization of the peaks function for N = 20 to 400 and four kernels, LCB/EI/PI acquisition functions (and why PI needs a margin), a chance constraint built from a second GP, and a short Bayesian-optimization loop. Compares against the `jnp` formulas, which leave the chance constraint and the loop uncertified. Takes about 10 minutes. |
 | `14-noisy-expected-improvement.ipynb` | Global optimization of noisy expected improvement (NEI, [letham2019constrained]) for active learning with noisy measurements: NEI as an average of EI over noise-free fantasy GPs with fixed QMC samples, written with `gp_mean`, `gp_std` and `expected_improvement`; NEI vs EI with noisy and posterior-mean incumbents in 1-D, the number of fantasies, a certified 2-D step against multistart L-BFGS-B, and a 10-step active-learning loop on noisy peaks against EI with the noisy incumbent. |
 | `15-integrated-posterior-variance.ipynb` | Certified maximization of negative integrated posterior variance (NIPV), the active-learning acquisition for an accurate model everywhere, with `integrated_posterior_variance` (from `gp_cov` and `gp_std`): one step in 2-D and 4-D compared with random sampling, sampling + L-BFGS-B, multistart L-BFGS-B and the plain `jnp` formula on time and on the value found (50 repetitions each), and an 8-step loop with the same comparison at every step. |
+
+## Applications
+
+| Notebook | Contents |
+|---|---|
+| `16-flowsheet-optimization.ipynb` | A reactor–flash–recycle flowsheet (series reactions A → B → C, a CSTR or a PFR, a flash drum, vapor recycle, profit with $V^{0.6}$ capital costs) built with [difflow](https://github.com/jkitchin/differentiable-flowsheets). Multistart L-BFGS-B with difflow's exact gradients ends at three different local optima; jaxglobal solves the reactor choice (binary), size and recycle with a certificate (4 to 10 minutes on a 4-core cloud VM, compilation included; the search tree varies between runs). Why difflow's simulator cannot be handed to jaxglobal directly (Newton and fixed-point `while_loop`s), the equation form used instead (tear streams, Rachford–Rice as a complementarity condition), checks against difflow's units, and what did not work. Needs `difflow`. |
 
 ## Comparison with Pyomo
 
@@ -51,7 +57,7 @@ notebooks/run_nb.sh 03-test-problems   # one notebook: jupytext --to ipynb, then
 notebooks/run_all.sh                   # all of them, in order, 07 last; deletes results/NN.json first
 ```
 
-Requirements: `jaxglobal` (imported from this repository), `jupytext`, `jupyter`/`nbconvert`, `matplotlib`; for 04 and 07–13 also
+Requirements: `jaxglobal` (imported from this repository), `jupytext`, `jupyter`/`nbconvert`, `matplotlib`; for 16 `difflow` (`pip install difflow`); for 04 and 07–13 also
 `pyomo`, `pandas` and the solvers SCIP and Couenne, found on `PATH` (the classic SCIP binary or the AMPL MP build, e.g.
 `python -m amplpy.modules install scip coin`; see `nbutil.py`), and BARON via GAMS (without GAMS the BARON rows read "not run"); 04 also uses LindoGlobal via GAMS (stored results are used unless `RUN_SOLVERS = True`); 11 needs `optax`
 and `omlt`. The Pyomo comparisons use relative gap 1e-4 and at most 60 s per solve unless a notebook says otherwise.

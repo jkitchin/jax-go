@@ -1567,6 +1567,22 @@ def _concrete(v):
     return None if _relaxable(v) or isinstance(v, jax.core.Tracer) else v
 
 
+_CUSTOM_CALLS = frozenset({"custom_jvp_call", "custom_vjp_call", "custom_vjp_call_jaxpr"})
+
+
+def bind_constant(eqn, invals):
+    """``eqn`` evaluated on constant operands ``invals``.
+
+    A custom-derivative call (``jax.custom_jvp`` / ``custom_vjp``) cannot be re-bound from its jaxpr
+    equation (``bind`` wants the ``subfuns`` the equation no longer carries), so its inner jaxpr is
+    evaluated instead (by ``eval_jaxpr_mc``, on constants): the primal value, which is all a constant
+    needs."""
+    if eqn.primitive.name in _CUSTOM_CALLS:
+        sub = next(eqn.params[k] for k in SUBJAXPR_PARAMS if k in eqn.params)
+        return eval_jaxpr_mc(getattr(sub, "jaxpr", sub), getattr(sub, "consts", ()), list(invals))
+    return eqn.primitive.bind(*invals, **eqn.params)
+
+
 def eval_jaxpr_mc(jaxpr, consts, args, ctx: Ctx = Ctx()):
     env = {}
 
@@ -1597,7 +1613,7 @@ def eval_jaxpr_mc(jaxpr, consts, args, ctx: Ctx = Ctx()):
             logs[eqn.outvars[0]] = ins[0]
         xl = xlogx_pair(name, ins, logs) if name == "mul" else None
         if not any(_relaxable(v) for v in invals):
-            outs = eqn.primitive.bind(*invals, **eqn.params)
+            outs = bind_constant(eqn, invals)
         elif xl is not None and is_mc(invals[xl]):
             outs = apply_xlogx(ctx, eqn, invals[xl])
         elif name in RULES:
