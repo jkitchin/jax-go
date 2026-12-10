@@ -18,6 +18,12 @@ call.
 | [14 Noisy expected improvement](14-noisy-expected-improvement.ipynb) | Active learning with noisy measurements: noisy expected improvement (NEI) as a sum of EI terms over noise-free fantasy GPs, built from `jaxglobal.gp` and maximized with a certificate; NEI vs EI with a noisy incumbent in 1-D, a certified 2-D step checked against multistart L-BFGS-B, and an active-learning loop on noisy peaks. |
 | [15 Integrated posterior variance](15-integrated-posterior-variance.ipynb) | Active learning for a globally accurate model: the NIPV acquisition (`integrated_posterior_variance`, built from `gp_cov` and `gp_std`) maximized with a certificate in 2-D and 4-D, against random sampling, sampling + L-BFGS-B and multistart L-BFGS-B on time and value found, and along an 8-step loop. |
 
+## Applications
+
+| notebook | contents |
+|---|---|
+| [16 Flowsheet optimization](16-flowsheet-optimization.ipynb) | A reactor–flash–recycle flowsheet built with [difflow](https://github.com/jkitchin/differentiable-flowsheets): local optimization with difflow's exact gradients ends at three different designs; jaxglobal chooses the reactor, its size and the recycle with a certificate of global optimality, and the certified design is re-simulated with difflow. |
+
 ## Comparison with Pyomo
 
 Each of these writes the same optimization model in Pyomo and as a plain

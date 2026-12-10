@@ -110,3 +110,15 @@ def test_alphabb_does_not_amplify_input_rounding():
         X = jnp.asarray(np.concatenate([rng.uniform(lo, hi, (300, 2)), np.array([lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]])]))
         m, V = R(X, jnp.asarray(lo), jnp.asarray(hi)), FV(X)
         assert float(jnp.max(m.cv - V)) <= 1e-14 and float(jnp.max(V - m.cc)) <= 1e-14
+
+
+def test_constant_custom_jvp_call():
+    """A jax.custom_jvp function applied to a constant is evaluated, not re-bound (KeyError 'subfuns')."""
+
+    @jax.custom_jvp
+    def sq(c):
+        return c * c
+
+    sq.defjvp(lambda p, t: (sq(p[0]), 2 * p[0] * t[0]))
+    m = relax(lambda x: x[0] + sq(jnp.asarray(3.0)))(jnp.array([0.5]), jnp.array([0.0]), jnp.array([1.0]))
+    assert np.allclose([m.lo, m.hi, m.cv, m.cc], [9.0, 10.0, 9.5, 9.5])
