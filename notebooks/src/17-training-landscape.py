@@ -1,0 +1,318 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # 17. The training landscape of a tiny network: multistart minima and certified ε-sublevel boxes
+#
+# Notebook 11 optimizes over the *inputs* of a trained network. Here the variables are the *weights*: we train
+# a network to global optimality, then use the certificate to look at the landscape around the optimum.
+#
+# Two views:
+#
+# * **multistart**: many L-BFGS-B runs from random weights. The distribution of the final losses shows how rough
+#   the landscape is (how many distinct minima there are and how often each one is reached), and the
+#   certified optimum $f^*$ from jaxglobal shows which of them is global;
+# * **ε-sublevel boxes**: for each weight $w_i$, the certified range of $w_i$ over all weights that fit within
+#   $\varepsilon$ of the best possible loss,
+#   $$\Big[\min_{L(w)\le f^*+\varepsilon} w_i,\; \max_{L(w)\le f^*+\varepsilon} w_i\Big].$$
+#   Each end is one constrained global solve. A wide range means the loss is flat (degenerate) in that weight near
+#   the optimum, and a range that jumps as $\varepsilon$ grows means another basin has come within $\varepsilon$. Unlike
+#   multistart, this is exact: no weight vector that fits within $\varepsilon$ lies outside the box, whether or
+#   not a local solver ever finds it. A solve stopped by its time limit still returns a valid lower bound, so its box
+#   is a valid outer enclosure, only looser.
+#
+# **The problem.** One input, $H$ tanh hidden units, one linear output,
+# $\hat y(x) = \sum_j v_j \tanh(w_j x + b_j) + c$, fitted by mean squared error to 20 noisy samples of
+# $\sin 2x$ on $[-2, 2]$. That is $3H+1$ weights; we take $H = 1$ (4 weights) and $H = 2$ (7 weights).
+# Every weight is confined to $[-3, 3]$: branch and bound needs a bounded box, and "global" means global over that
+# box. The box is part of the model, like weight clipping, and the optima below do sit on its edge.
+#
+# **Symmetry.** $\tanh$ is odd, so flipping the signs of $w_j$, $b_j$ and $v_j$ together leaves the network unchanged, and
+# so does reordering the hidden units. Every minimum therefore has (at least) $2^H H!$ exact copies. They make the
+# landscape look more degenerate than it is, and they make branch and bound prove the same thing $2^H H!$ times.
+# The certified solves keep one copy: $v_j \ge 0$ (in the box) and $b_1 \le b_2 \le \dots$ (an inequality). The
+# multistart runs use the full box, as ordinary training would, and their endpoints are mapped to the same canonical
+# copy before they are compared.
+#
+# Run time: about 25 minutes on a 4-core cloud VM, mostly the certified solves for $H = 2$.
+
+# %%
+import time
+
+import jax
+import jax.numpy as jnp
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.optimize import minimize as local_minimize
+
+from jaxglobal import minimize  # importing jaxglobal enables float64
+
+B = 3.0  # every weight in [-B, B]
+rng = np.random.default_rng(0)
+X = np.linspace(-2, 2, 20)
+Y = np.sin(2 * X) + 0.05 * rng.standard_normal(X.size)
+
+
+def make_loss(H):
+    def loss(p):
+        w, b, v, c = p[:H], p[H : 2 * H], p[2 * H : 3 * H], p[3 * H]
+        h = jnp.tanh(X[:, None] * w + b)
+        return jnp.mean(((h * v).sum(axis=1) + c - Y) ** 2)  # (h * v).sum, not h @ v: see the note below
+
+    return loss
+
+
+def names(H):
+    return [f"w{j+1}" for j in range(H)] + [f"b{j+1}" for j in range(H)] + [f"v{j+1}" for j in range(H)] + ["c"]
+
+
+def canonical_box(H):
+    """The box with v >= 0, and the inequality b_1 <= ... <= b_H (None for H = 1)."""
+    lo, hi = np.full(3 * H + 1, -B), np.full(3 * H + 1, B)
+    lo[2 * H : 3 * H] = 0.0
+    order = (lambda p: p[H : 2 * H - 1] - p[H + 1 : 2 * H]) if H > 1 else None
+    return lo, hi, order
+
+
+def canonicalize(p, H):
+    """The symmetric copy of p with every v_j >= 0 and the units sorted by b_j."""
+    p = np.array(p, dtype=float)
+    w, b, v, c = p[:H].copy(), p[H : 2 * H].copy(), p[2 * H : 3 * H].copy(), p[3 * H]
+    s = np.where(v < 0, -1.0, 1.0)
+    w, b, v = s * w, s * b, s * v
+    k = np.argsort(b, kind="stable")
+    return np.concatenate([w[k], b[k], v[k], [c]])
+
+
+# %% [markdown]
+# The data, and a check of the symmetry: a random weight vector and its canonical copy give the same loss.
+#
+# (One detail of writing the model: jaxglobal relaxes `dot_general` between two variable arrays only for 1-D inner
+# products, so the output layer is written `(h * v).sum(axis=1)` rather than `h @ v`. The two are the same function.)
+
+# %%
+p = rng.uniform(-B, B, 7)
+print("loss(p) =", float(make_loss(2)(p)), " loss(canonical p) =", float(make_loss(2)(canonicalize(p, 2))))
+
+fig, ax = plt.subplots(figsize=(5, 3))
+ax.plot(X, Y, "o", label="data")
+xx = np.linspace(-2, 2, 200)
+ax.plot(xx, np.sin(2 * xx), "k--", lw=1, label=r"$\sin 2x$")
+ax.set_xlabel("x"), ax.set_ylabel("y"), ax.legend()
+plt.tight_layout()
+
+# %% [markdown]
+# ## Certified global optima
+#
+# Training to global optimality is one call per network, on the canonical box.
+
+# %%
+cert = {}
+for H in (1, 2):
+    lo, hi, order = canonical_box(H)
+    t = time.time()
+    r = minimize(make_loss(H), lo, hi, ineq=order)
+    cert[H] = r
+    print(f"H = {H} ({3*H+1} weights): {r.status}, f* = {r.fun:.7g}, lower bound = {r.lower_bound:.7g}, "
+          f"{r.nodes} nodes, {time.time() - t:.0f} s")
+    print("   " + ", ".join(f"{n} = {x:+.3f}" for n, x in zip(names(H), r.x)))
+
+
+# %% [markdown]
+# ## Multistart: how rough is the landscape?
+#
+# 1000 L-BFGS-B runs per network from uniform random weights in the full box $[-3,3]^{3H+1}$, with tight
+# tolerances so that each run ends at a stationary point (or at a corner of the box). The endpoints are then
+# canonicalized and grouped: two endpoints are the same minimum if their canonical weights agree to 1e-2.
+
+# %%
+N_STARTS = 1000
+
+
+def multistart(H, n=N_STARTS, seed=1):
+    loss = make_loss(H)
+    vg = jax.jit(jax.value_and_grad(loss))
+    fun = lambda p: tuple(np.asarray(a, dtype=float) for a in vg(p))
+    starts = np.random.default_rng(seed).uniform(-B, B, (n, 3 * H + 1))
+    ends, vals = [], []
+    for p0 in starts:
+        r = local_minimize(fun, p0, jac=True, method="L-BFGS-B", bounds=[(-B, B)] * (3 * H + 1),
+                           options=dict(maxiter=20000, ftol=1e-15, gtol=1e-10))
+        ends.append(r.x), vals.append(r.fun)
+    return np.array(ends), np.array(vals)
+
+
+def cluster(ends, vals, H, tol=1e-2):
+    """Greedy grouping of canonical endpoints; returns a list of dicts, best loss first."""
+    canon = np.array([canonicalize(e, H) for e in ends])
+    groups = []
+    for i in np.argsort(vals):
+        for g in groups:
+            if np.max(np.abs(canon[i] - g["x"])) < tol:
+                g["members"].append(i)
+                break
+        else:
+            groups.append(dict(x=canon[i], f=vals[i], members=[i]))
+    for g in groups:
+        g["count"] = len(g["members"])
+        g["on_bound"] = int(np.sum(np.isclose(np.abs(g["x"]), B, atol=1e-6)))
+        # distinct raw (un-canonicalized) copies of this minimum that multistart actually reached
+        raw = np.round(ends[g["members"]], 2)
+        g["copies"] = len(np.unique(raw, axis=0))
+    return canon, groups
+
+
+ms = {}
+for H in (1, 2):
+    t = time.time()
+    ends, vals = multistart(H)
+    canon, groups = cluster(ends, vals, H)
+    ms[H] = dict(ends=ends, vals=vals, canon=canon, groups=groups)
+    fstar = cert[H].fun
+    hit = np.mean(vals <= fstar + 1e-6 * max(1, abs(fstar)))
+    print(f"H = {H}: {len(groups)} distinct minima from {N_STARTS} starts ({time.time() - t:.0f} s); "
+          f"{100 * hit:.1f}% of starts reach the certified f* = {fstar:.6g}; best found {vals.min():.6g}")
+    print(f"   {'loss':>10} {'starts':>7} {'raw copies':>10} {'weights at ±3':>14}")
+    for g in groups[:12]:
+        print(f"   {g['f']:10.6f} {g['count']:7d} {g['copies']:10d} {g['on_bound']:14d}")
+    if len(groups) > 12:
+        print(f"   ... {len(groups) - 12} more, {sum(g['count'] for g in groups[12:])} starts")
+
+# %% [markdown]
+# The distribution of final losses. Top: a histogram on a log scale. Bottom: the final losses sorted, one point
+# per start. Flat steps are minima, and the width of a step is the fraction of starts that end there (the size of
+# its basin of attraction, as seen by L-BFGS-B from uniform starts). The dashed line is the certified $f^*$; the
+# certificate says nothing lies below it.
+
+# %%
+fig, axes = plt.subplots(2, 2, figsize=(10, 6.5))
+for k, H in enumerate((1, 2)):
+    vals, fstar = ms[H]["vals"], cert[H].fun
+    ax = axes[0, k]
+    bins = np.logspace(np.log10(vals.min() * 0.9), np.log10(vals.max() * 1.1), 60)
+    ax.hist(vals, bins=bins, color="C0")
+    ax.axvline(fstar, color="k", ls="--", lw=1, label=f"certified $f^*$ = {fstar:.4g}")
+    ax.set_xscale("log"), ax.set_xlabel("final training loss"), ax.set_ylabel("starts")
+    ax.set_title(f"H = {H} ({3*H+1} weights), {N_STARTS} L-BFGS-B starts"), ax.legend()
+    ax = axes[1, k]
+    ax.plot(np.linspace(0, 1, vals.size), np.sort(vals), ".", ms=3)
+    ax.axhline(fstar, color="k", ls="--", lw=1)
+    ax.set_yscale("log"), ax.set_xlabel("fraction of starts"), ax.set_ylabel("final loss (sorted)")
+plt.tight_layout()
+plt.savefig("../figures/nn_training_multistart.png", dpi=150)
+
+# %% [markdown]
+# ### Degeneracy: the symmetric copies
+#
+# The endpoints that reach the global minimum, before and after canonicalization, projected on two weights of the
+# first hidden unit. Before, they sit at the $2^H H!$ symmetric copies of one point (those that L-BFGS-B happened to
+# reach); after, they collapse onto one.
+
+# %%
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+for ax, H in zip(axes, (1, 2)):
+    m, fstar = ms[H], cert[H].fun
+    best = m["vals"] <= fstar + 1e-6 * max(1, abs(fstar))
+    i, j = 0, 2 * H  # w1 and v1
+    ax.plot(m["ends"][best, i], m["ends"][best, j], "o", mfc="none", label="raw endpoints")
+    ax.plot(m["canon"][best, i], m["canon"][best, j], "x", color="C3", ms=10, label="canonical copy")
+    ax.set_xlim(-B - 0.2, B + 0.2), ax.set_ylim(-B - 0.2, B + 0.2)
+    ax.set_xlabel(names(H)[i]), ax.set_ylabel(names(H)[j])
+    ax.set_title(f"H = {H}: {best.sum()} starts at the global minimum"), ax.legend(fontsize=8)
+plt.tight_layout()
+
+# %% [markdown]
+# ## Certified ε-sublevel boxes
+#
+# For each weight, two constrained solves: minimize and maximize $w_i$ subject to $L(w) \le f^* + \varepsilon$,
+# on the canonical box. Each solve gives two numbers:
+#
+# * the **proven bound** (the solve's lower bound): no weight vector within $\varepsilon$ of $f^*$ has $w_i$ beyond it.
+#   These give the *outer* box;
+# * the **attained value** (a feasible point): some weight vector within $\varepsilon$ reaches it. These give the
+#   *inner* box.
+#
+# When a solve is proven optimal the two agree; when it stops at its time limit the true range lies between them.
+# For $H = 1$ we use three tolerances, $\varepsilon = 1\%, 10\%, 50\%$ of $f^*$, without a time limit; for $H = 2$ one,
+# $\varepsilon = 10\%$ of $f^*$, with 30 s per solve.
+
+# %%
+def sublevel_box(H, eps, time_limit=np.inf):
+    loss, (lo, hi, order) = make_loss(H), canonical_box(H)
+    level = cert[H].fun + eps
+    if order is None:
+        g = lambda p: loss(p) - level
+    else:
+        g = lambda p: jnp.concatenate([jnp.atleast_1d(loss(p) - level), order(p)])
+    n = 3 * H + 1
+    outer, inner, status = np.full((n, 2), np.nan), np.full((n, 2), np.nan), []
+    for i in range(n):
+        for side, s in ((0, 1.0), (1, -1.0)):  # min w_i, then max w_i (as min -w_i)
+            q = minimize(lambda p, i=i, s=s: s * p[i], lo, hi, ineq=g, time_limit=time_limit)
+            outer[i, side] = s * q.lower_bound
+            inner[i, side] = s * q.fun if np.isfinite(q.fun) else np.nan
+            status.append(q.status)
+    return outer, inner, status
+
+
+boxes = {}
+for H, epss, tl in ((1, (0.01, 0.1, 0.5), np.inf), (2, (0.1,), 30.0)):
+    for rel in epss:
+        t = time.time()
+        eps = rel * cert[H].fun
+        outer, inner, status = sublevel_box(H, eps, tl)
+        boxes[H, rel] = (eps, outer, inner)
+        print(f"H = {H}, ε = {rel:.0%} of f* ({eps:.3g}): {time.time() - t:.0f} s, "
+              f"{status.count('optimal')}/{len(status)} solves proven optimal")
+        for n_, o, ii in zip(names(H), outer, inner):
+            print(f"   {n_:>3}: proven [{o[0]:+.3f}, {o[1]:+.3f}]   attained [{ii[0]:+.3f}, {ii[1]:+.3f}]")
+
+# %% [markdown]
+# The boxes, one row per weight, with the canonical multistart endpoints whose loss is within $\varepsilon$ drawn on
+# top. Every such endpoint must lie inside the proven box, which is a check on the certificate. The black tick is
+# the certified optimum.
+
+# %%
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), gridspec_kw=dict(width_ratios=[4, 7]))
+for ax, H in zip(axes, (1, 2)):
+    keys = sorted(rel for h, rel in boxes if h == H)
+    n = 3 * H + 1
+    m = ms[H]
+    for k, rel in enumerate(reversed(keys)):
+        eps, outer, inner = boxes[H, rel]
+        c = plt.cm.viridis(0.25 + 0.5 * k / max(1, len(keys) - 1))
+        for i in range(n):
+            ax.plot(outer[i], [i, i], color=c, lw=10 - 3 * k, alpha=0.35 if H == 2 else 0.8,
+                    solid_capstyle="butt", label=f"proven, ε = {rel:.0%} f*" if i == 0 else None)
+            if H == 2:
+                ax.plot(inner[i], [i, i], color=c, lw=4, solid_capstyle="butt",
+                        label="attained" if i == 0 else None)
+        within = m["vals"] <= cert[H].fun + eps
+        bad = np.any((m["canon"][within] < outer[:, 0] - 1e-6) | (m["canon"][within] > outer[:, 1] + 1e-6), axis=1)
+        print(f"H = {H}, ε = {rel:.0%}: {within.sum()} multistart endpoints within ε, {bad.sum()} outside the proven box")
+    eps, outer, inner = boxes[H, max(keys)]
+    within = m["vals"] <= cert[H].fun + eps
+    for i in range(n):
+        ax.plot(m["canon"][within, i], np.full(within.sum(), i) + 0.25, "|", color="C3", ms=6,
+                label="multistart endpoints" if i == 0 else None)
+        ax.plot(cert[H].x[i], i, "|", color="k", ms=18, mew=2, label="certified optimum" if i == 0 else None)
+    ax.set_yticks(range(n)), ax.set_yticklabels(names(H)), ax.invert_yaxis()
+    ax.set_xlim(-B - 0.2, B + 0.2), ax.set_xlabel("weight value")
+    ax.set_title(f"H = {H}: weights with loss ≤ f* + ε")
+    ax.legend(fontsize=7, loc="lower left")
+plt.tight_layout()
+plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
+
+# %% [markdown]
+# ## Discussion
+#
+# DISCUSSION_PLACEHOLDER
