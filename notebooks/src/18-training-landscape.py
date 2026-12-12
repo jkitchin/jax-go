@@ -343,11 +343,9 @@ plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
 # with the same weight fixed. It is only an upper bound on $P_i$, but where it meets the certified points, the local
 # runs found the best weights.
 #
-# Two practical notes. First, every profile point gets a time limit (15 s for $H = 1$, 30 s for $H = 2$). The
-# degenerate points need it: with $w_1 = 0$ the unit is constant, so $v_1 \tanh(b_1)$ and $c$ can trade off
-# along a whole valley of equal loss, and branch and bound closes such a valley slowly. Second, these solves use
-# `local_solver="scipy"`. With the default solver when pounce is not installed (optax L-BFGS under `jax.vmap`), a
-# solve with a variable fixed at exactly 0 never returns from the local solve, even with a time limit set.
+# Every profile point gets a time limit (15 s for $H = 1$, 30 s for $H = 2$). The degenerate points need it: with
+# $w_1 = 0$ the unit is constant, so $v_1 \tanh(b_1)$ and $c$ can trade off along a whole valley of equal loss, and
+# branch and bound closes such a valley slowly.
 
 # %%
 def profile_box(H, i, t):
@@ -375,7 +373,7 @@ def certified_profile(H, i, n, time_limit):
         if np.any(lo > hi):  # empty (cannot happen on these grids, but cheap to guard)
             status.append("infeasible")
             continue
-        r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=time_limit, local_solver="scipy")
+        r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=time_limit)
         out[k] = r.lower_bound, r.fun
         status.append(r.status)
     return ts, out, status
