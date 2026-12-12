@@ -73,6 +73,9 @@ def make_loss(H):
     return loss
 
 
+LOSS = {H: make_loss(H) for H in (1, 2)}  # one function object per network: jaxglobal caches kernels by identity
+
+
 def names(H):
     return [f"w{j+1}" for j in range(H)] + [f"b{j+1}" for j in range(H)] + [f"v{j+1}" for j in range(H)] + ["c"]
 
@@ -103,7 +106,7 @@ def canonicalize(p, H):
 
 # %%
 p = rng.uniform(-B, B, 7)
-print("loss(p) =", float(make_loss(2)(p)), " loss(canonical p) =", float(make_loss(2)(canonicalize(p, 2))))
+print("loss(p) =", float(LOSS[2](p)), " loss(canonical p) =", float(LOSS[2](canonicalize(p, 2))))
 
 fig, ax = plt.subplots(figsize=(5, 3))
 ax.plot(X, Y, "o", label="data")
@@ -122,7 +125,7 @@ cert = {}
 for H in (1, 2):
     lo, hi, order = canonical_box(H)
     t = time.time()
-    r = minimize(make_loss(H), lo, hi, ineq=order)
+    r = minimize(LOSS[H], lo, hi, ineq=order)
     cert[H] = r
     print(f"H = {H} ({3*H+1} weights): {r.status}, f* = {r.fun:.7g}, lower bound = {r.lower_bound:.7g}, "
           f"{r.nodes} nodes, {time.time() - t:.0f} s")
@@ -141,7 +144,7 @@ N_STARTS = 1000
 
 
 def multistart(H, n=N_STARTS, seed=1):
-    loss = make_loss(H)
+    loss = LOSS[H]
     vg = jax.jit(jax.value_and_grad(loss))
     fun = lambda p: tuple(np.asarray(a, dtype=float) for a in vg(p))
     starts = np.random.default_rng(seed).uniform(-B, B, (n, 3 * H + 1))
@@ -250,7 +253,7 @@ plt.tight_layout()
 
 # %%
 def sublevel_box(H, eps, time_limit=np.inf):
-    loss, (lo, hi, order) = make_loss(H), canonical_box(H)
+    loss, (lo, hi, order) = LOSS[H], canonical_box(H)
     level = cert[H].fun + eps
     if order is None:
         g = lambda p: loss(p) - level
@@ -348,6 +351,16 @@ plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
 # branch and bound closes such a valley slowly.
 
 # %%
+import gc
+
+import jaxglobal.bnb
+
+# free the kernels of the 30 sublevel-box solves: the notebook holds them all, and memory runs short in the profiles
+jaxglobal.bnb.clear_cache()
+jax.clear_caches()
+gc.collect()
+
+
 def profile_box(H, i, t):
     """Canonical box with weight i fixed at t; with H = 2 and an input weight fixed, the ordering becomes a bound."""
     lo, hi, order = canonical_box(H)
@@ -373,14 +386,14 @@ def certified_profile(H, i, n, time_limit):
         if np.any(lo > hi):  # empty (cannot happen on these grids, but cheap to guard)
             status.append("infeasible")
             continue
-        r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=time_limit)
+        r = minimize(LOSS[H], lo, hi, ineq=order, time_limit=time_limit)  # same function: kernels reused
         out[k] = r.lower_bound, r.fun
         status.append(r.status)
     return ts, out, status
 
 
 def local_profile(H, i, n=61, starts=20, seed=2):
-    vg = jax.jit(jax.value_and_grad(make_loss(H)))
+    vg = jax.jit(jax.value_and_grad(LOSS[H]))
     fun = lambda p: tuple(np.asarray(a, dtype=float) for a in vg(p))
     lo0, hi0, _ = canonical_box(H)
     ts = np.linspace(lo0[i], hi0[i], n)
