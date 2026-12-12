@@ -45,7 +45,7 @@
 # multistart runs use the full box, as ordinary training would, and their endpoints are mapped to the same canonical
 # copy before they are compared.
 #
-# Run time: about 25 minutes on a 4-core cloud VM, mostly the certified solves for $H = 2$.
+# Run time: about 40 minutes on a 4-core cloud VM, mostly the certified solves for $H = 2$.
 
 # %%
 import time
@@ -318,6 +318,144 @@ for ax, H in zip(axes, (1, 2)):
     ax.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
 plt.tight_layout()
 plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
+
+# %% [markdown]
+# ## Certified profiles
+#
+# The sublevel boxes give one interval per weight. A **profile** shows the whole curve: for each value $t$ of one
+# weight, the best loss that the other weights can reach,
+# $$P_i(t) = \min_{w:\ w_i = t} L(w).$$
+# Each point is one global solve with $w_i$ fixed (its lower and upper bounds both set to $t$), over the remaining
+# weights on the canonical box. A solve returns a bracket: its lower bound is proven, and its loss is attained by
+# real weights. When the solve is proven optimal the two agree.
+#
+# How to read a profile:
+#
+# * a flat stretch at the minimum level means degeneracy in that weight: the other weights compensate;
+# * several dips are separate basins. They are not symmetric copies, because the solves run on the canonical box;
+# * $\{t: P_i(t) \le f^* + \varepsilon\}$ is exactly the set of values of $w_i$ in the $\varepsilon$-sublevel set, so the
+#   $\varepsilon$-box is its hull. This gives a check between the two computations.
+#
+# For $H = 2$ the profiles are only for the input weights $w_1, w_2$. With $w_1$ fixed, the ordering $w_1 \le w_2$
+# is a bound on $w_2$ (and the reverse with $w_2$ fixed), so the profile solves need no inequality.
+#
+# A cheap companion curve on a denser grid is a **local profile**: the best of 20 L-BFGS-B runs from random starts,
+# with the same weight fixed. It is only an upper bound on $P_i$, but where it meets the certified points, the local
+# runs found the best weights.
+#
+# Two practical notes. First, every profile point gets a time limit (15 s for $H = 1$, 30 s for $H = 2$). The
+# degenerate points need it: with $w_1 = 0$ the unit is constant, so $v_1 \tanh(b_1)$ and $c$ can trade off
+# along a whole valley of equal loss, and branch and bound closes such a valley slowly. Second, these solves use
+# `local_solver="scipy"`. With the default solver when pounce is not installed (optax L-BFGS under `jax.vmap`), a
+# solve with a variable fixed at exactly 0 never returns from the local solve, even with a time limit set.
+
+# %%
+def profile_box(H, i, t):
+    """Canonical box with weight i fixed at t; with H = 2 and an input weight fixed, the ordering becomes a bound."""
+    lo, hi, order = canonical_box(H)
+    lo, hi = lo.copy(), hi.copy()
+    lo[i] = hi[i] = t
+    if H == 2 and i in (0, 1):
+        j = 1 - i
+        if i == 0:
+            lo[j] = max(lo[j], t)  # w1 = t <= w2
+        else:
+            hi[j] = min(hi[j], t)  # w1 <= w2 = t
+        order = None
+    return lo, hi, order
+
+
+def certified_profile(H, i, n, time_limit):
+    lo0, hi0, _ = canonical_box(H)
+    ts = np.linspace(lo0[i], hi0[i], n)
+    out = np.full((n, 2), np.nan)  # (lower bound, attained loss)
+    status = []
+    for k, t in enumerate(ts):
+        lo, hi, order = profile_box(H, i, t)
+        if np.any(lo > hi):  # empty (cannot happen on these grids, but cheap to guard)
+            status.append("infeasible")
+            continue
+        r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=time_limit, local_solver="scipy")
+        out[k] = r.lower_bound, r.fun
+        status.append(r.status)
+    return ts, out, status
+
+
+def local_profile(H, i, n=61, starts=20, seed=2):
+    vg = jax.jit(jax.value_and_grad(make_loss(H)))
+    fun = lambda p: tuple(np.asarray(a, dtype=float) for a in vg(p))
+    lo0, hi0, _ = canonical_box(H)
+    ts = np.linspace(lo0[i], hi0[i], n)
+    best = np.full(n, np.inf)
+    rng_ = np.random.default_rng(seed)
+    for k, t in enumerate(ts):
+        lo, hi, _ = profile_box(H, i, t)
+        for _ in range(starts):
+            r = local_minimize(fun, rng_.uniform(lo, hi), jac=True, method="L-BFGS-B", bounds=list(zip(lo, hi)),
+                               options=dict(maxiter=20000, ftol=1e-15, gtol=1e-10))
+            best[k] = min(best[k], r.fun)
+    return ts, best
+
+
+PROFILES = [(1, i, 41, 15.0) for i in range(4)] + [(2, i, 13, 30.0) for i in (0, 1)]
+prof = {}
+for H, i, n, tl in PROFILES:
+    t0 = time.time()
+    ts, out, status = certified_profile(H, i, n, tl)
+    lts, lbest = local_profile(H, i)
+    prof[H, i] = dict(ts=ts, out=out, status=status, lts=lts, lbest=lbest)
+    print(f"H = {H}, {names(H)[i]:>2}: {status.count('optimal')}/{n} points proven, {time.time() - t0:.0f} s; "
+          f"largest bracket {np.nanmax(out[:, 1] - out[:, 0]):.2e}")
+
+# %% [markdown]
+# The check against the sublevel boxes: every grid value whose attained profile loss is within $\varepsilon$ must lie
+# inside the proven $\varepsilon$-box.
+
+# %%
+for (H, i), pr in prof.items():
+    for (h, rel), (eps, outer, inner) in boxes.items():
+        if h != H:
+            continue
+        level = cert[H].fun + eps
+        inside = pr["out"][:, 1] <= level
+        bad = inside & ((pr["ts"] < outer[i, 0] - 1e-6) | (pr["ts"] > outer[i, 1] + 1e-6))
+        print(f"H = {H}, {names(H)[i]:>2}, ε = {rel:.0%}: {inside.sum():2d} grid values within ε, "
+              f"{bad.sum()} outside the proven box")
+
+# %% [markdown]
+# The profiles. Blue points are proven; orange bars are the brackets of points stopped by their time limit. The
+# gray curve is the local profile, and the faint red dots are the 1000 multistart endpoints (canonicalized) at
+# their own loss. Dashed: the certified $f^*$. Dotted: $f^* + \varepsilon$ for each tolerance used above, with black
+# ticks at the ends of the proven $\varepsilon$-box on that level. Where the profile is below a dotted line, the weight
+# value must lie between that line's ticks.
+
+# %%
+fig, axd = plt.subplot_mosaic("ABCD;EEFF", figsize=(13, 7.5))
+panels = dict(zip("ABCDEF", prof))
+for key, (H, i) in panels.items():
+    ax, pr = axd[key], prof[H, i]
+    fstar = cert[H].fun
+    ax.plot(pr["lts"], pr["lbest"], "-", color="0.6", lw=1, label="local profile (20 starts)")
+    done = np.array([s == "optimal" for s in pr["status"]])
+    lo_, hi_ = pr["out"][:, 0], pr["out"][:, 1]
+    ax.plot(pr["ts"][done], hi_[done], "o", color="C0", ms=4, label="certified point")
+    if (~done).any():
+        ax.vlines(pr["ts"][~done], lo_[~done], hi_[~done], color="C1", lw=3, label="bracket (time limit)")
+    m = ms[H]
+    ax.plot(m["canon"][:, i], m["vals"], ".", color="C3", ms=3, alpha=0.3, label="multistart endpoints")
+    ax.axhline(fstar, color="k", ls="--", lw=1, label="certified $f^*$")
+    for (h, rel), (eps, outer, inner) in boxes.items():
+        if h == H:
+            ax.axhline(fstar + eps, color="k", ls=":", lw=0.8)
+            ax.plot(outer[i], [fstar + eps] * 2, "|", color="k", ms=10, mew=1.5)
+    top = min(np.nanmax(hi_), 0.45)
+    ax.set_ylim(fstar - 0.05 * (top - fstar) - 0.002, top + 0.03 * (top - fstar))
+    ax.set_xlabel(names(H)[i]), ax.set_title(f"H = {H}: profile of {names(H)[i]}", fontsize=10)
+    if key in "AE":
+        ax.set_ylabel("min loss with the weight fixed")
+axd["A"].legend(fontsize=7, loc="lower left")
+plt.tight_layout()
+plt.savefig("../figures/nn_training_profiles.png", dpi=150)
 
 # %% [markdown]
 # ## Discussion
