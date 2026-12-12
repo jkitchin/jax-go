@@ -11,10 +11,10 @@
 # ---
 
 # %% [markdown]
-# # 17. The training landscape of a tiny network: multistart minima and certified ε-sublevel boxes
+# # 18. The training landscape of a tiny network: multistart minima and certified ε-sublevel boxes
 #
-# Notebook 11 optimizes over the *inputs* of a trained network. Here the variables are the *weights*: we train
-# a network to global optimality, then use the certificate to look at the landscape around the optimum.
+# Notebook 17 trains small tanh networks to a certified global minimum of the training loss. Here we use that
+# certificate to look at the landscape around the optimum: how rough it is, and how degenerate the minima are.
 #
 # Two views:
 #
@@ -30,16 +30,18 @@
 #   not a local solver ever finds it. A solve stopped by its time limit still returns a valid lower bound, so its box
 #   is a valid outer enclosure, only looser.
 #
+# The model, the data and the symmetry constraints are those of notebook 17, repeated here so that this notebook
+# runs on its own.
+#
 # **The problem.** One input, $H$ tanh hidden units, one linear output,
 # $\hat y(x) = \sum_j v_j \tanh(w_j x + b_j) + c$, fitted by mean squared error to 20 noisy samples of
 # $\sin 2x$ on $[-2, 2]$. That is $3H+1$ weights; we take $H = 1$ (4 weights) and $H = 2$ (7 weights).
-# Every weight is confined to $[-3, 3]$: branch and bound needs a bounded box, and "global" means global over that
-# box. The box is part of the model, like weight clipping, and the optima below do sit on its edge.
+# Every weight is confined to $[-3, 3]$, and "global" means global over that box; the optima below sit on its edge.
 #
 # **Symmetry.** $\tanh$ is odd, so flipping the signs of $w_j$, $b_j$ and $v_j$ together leaves the network unchanged, and
 # so does reordering the hidden units. Every minimum therefore has (at least) $2^H H!$ exact copies. They make the
 # landscape look more degenerate than it is, and they make branch and bound prove the same thing $2^H H!$ times.
-# The certified solves keep one copy: $v_j \ge 0$ (in the box) and $b_1 \le b_2 \le \dots$ (an inequality). The
+# The certified solves keep one copy: $v_j \ge 0$ (in the box) and $w_1 \le w_2 \le \dots$ (an inequality). The
 # multistart runs use the full box, as ordinary training would, and their endpoints are mapped to the same canonical
 # copy before they are compared.
 #
@@ -76,20 +78,20 @@ def names(H):
 
 
 def canonical_box(H):
-    """The box with v >= 0, and the inequality b_1 <= ... <= b_H (None for H = 1)."""
+    """The box with v >= 0, and the inequality w_1 <= ... <= w_H (None for H = 1)."""
     lo, hi = np.full(3 * H + 1, -B), np.full(3 * H + 1, B)
     lo[2 * H : 3 * H] = 0.0
-    order = (lambda p: p[H : 2 * H - 1] - p[H + 1 : 2 * H]) if H > 1 else None
+    order = (lambda p: p[: H - 1] - p[1:H]) if H > 1 else None
     return lo, hi, order
 
 
 def canonicalize(p, H):
-    """The symmetric copy of p with every v_j >= 0 and the units sorted by b_j."""
+    """The symmetric copy of p with every v_j >= 0 and the units sorted by w_j."""
     p = np.array(p, dtype=float)
     w, b, v, c = p[:H].copy(), p[H : 2 * H].copy(), p[2 * H : 3 * H].copy(), p[3 * H]
     s = np.where(v < 0, -1.0, 1.0)
     w, b, v = s * w, s * b, s * v
-    k = np.argsort(b, kind="stable")
+    k = np.argsort(w, kind="stable")
     return np.concatenate([w[k], b[k], v[k], [c]])
 
 
@@ -113,7 +115,7 @@ plt.tight_layout()
 # %% [markdown]
 # ## Certified global optima
 #
-# Training to global optimality is one call per network, on the canonical box.
+# As in notebook 17: one call per network, on the canonical box.
 
 # %%
 cert = {}
@@ -238,8 +240,9 @@ plt.tight_layout()
 #
 # * the **proven bound** (the solve's lower bound): no weight vector within $\varepsilon$ of $f^*$ has $w_i$ beyond it.
 #   These give the *outer* box;
-# * the **attained value** (a feasible point): some weight vector within $\varepsilon$ reaches it. These give the
-#   *inner* box.
+# * the **attained value** (a feasible point): some weight vector within $\varepsilon$ reaches it. The *inner* box
+#   is the hull of these points, the certified optimum and the multistart endpoints within $\varepsilon$: every
+#   value in it is reached by a known weight vector.
 #
 # When a solve is proven optimal the two agree; when it stops at its time limit the true range lies between them.
 # For $H = 1$ we use three tolerances, $\varepsilon = 1\%, 10\%, 50\%$ of $f^*$, without a time limit; for $H = 2$ one,
@@ -261,6 +264,10 @@ def sublevel_box(H, eps, time_limit=np.inf):
             outer[i, side] = s * q.lower_bound
             inner[i, side] = s * q.fun if np.isfinite(q.fun) else np.nan
             status.append(q.status)
+    # every known point within eps widens the inner box: the optimum, and the multistart endpoints
+    known = np.vstack([cert[H].x[None], ms[H]["canon"][ms[H]["vals"] <= level]])
+    inner[:, 0] = np.fmin(inner[:, 0], known.min(axis=0))
+    inner[:, 1] = np.fmax(inner[:, 1], known.max(axis=0))
     return outer, inner, status
 
 
@@ -274,7 +281,7 @@ for H, epss, tl in ((1, (0.01, 0.1, 0.5), np.inf), (2, (0.1,), 30.0)):
         print(f"H = {H}, ε = {rel:.0%} of f* ({eps:.3g}): {time.time() - t:.0f} s, "
               f"{status.count('optimal')}/{len(status)} solves proven optimal")
         for n_, o, ii in zip(names(H), outer, inner):
-            print(f"   {n_:>3}: proven [{o[0]:+.3f}, {o[1]:+.3f}]   attained [{ii[0]:+.3f}, {ii[1]:+.3f}]")
+            print(f"   {n_:>3}: proven [{o[0]:+.3f}, {o[1]:+.3f}]   known points span [{ii[0]:+.3f}, {ii[1]:+.3f}]")
 
 # %% [markdown]
 # The boxes, one row per weight, with the canonical multistart endpoints whose loss is within $\varepsilon$ drawn on
@@ -282,7 +289,7 @@ for H, epss, tl in ((1, (0.01, 0.1, 0.5), np.inf), (2, (0.1,), 30.0)):
 # the certified optimum.
 
 # %%
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), gridspec_kw=dict(width_ratios=[4, 7]))
+fig, axes = plt.subplots(1, 2, figsize=(11, 5.5), gridspec_kw=dict(width_ratios=[4, 7]))
 for ax, H in zip(axes, (1, 2)):
     keys = sorted(rel for h, rel in boxes if h == H)
     n = 3 * H + 1
@@ -295,7 +302,7 @@ for ax, H in zip(axes, (1, 2)):
                     solid_capstyle="butt", label=f"proven, ε = {rel:.0%} f*" if i == 0 else None)
             if H == 2:
                 ax.plot(inner[i], [i, i], color=c, lw=4, solid_capstyle="butt",
-                        label="attained" if i == 0 else None)
+                        label="known points" if i == 0 else None)
         within = m["vals"] <= cert[H].fun + eps
         bad = np.any((m["canon"][within] < outer[:, 0] - 1e-6) | (m["canon"][within] > outer[:, 1] + 1e-6), axis=1)
         print(f"H = {H}, ε = {rel:.0%}: {within.sum()} multistart endpoints within ε, {bad.sum()} outside the proven box")
@@ -308,7 +315,7 @@ for ax, H in zip(axes, (1, 2)):
     ax.set_yticks(range(n)), ax.set_yticklabels(names(H)), ax.invert_yaxis()
     ax.set_xlim(-B - 0.2, B + 0.2), ax.set_xlabel("weight value")
     ax.set_title(f"H = {H}: weights with loss ≤ f* + ε")
-    ax.legend(fontsize=7, loc="lower left")
+    ax.legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2)
 plt.tight_layout()
 plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
 
