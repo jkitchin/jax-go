@@ -187,4 +187,31 @@ plt.savefig("../figures/nn_certified_training.png", dpi=150)
 # %% [markdown]
 # ## Discussion
 #
-# DISCUSSION_PLACEHOLDER
+# **What worked.** The 4-weight network is certified in seconds and the 7-weight network in about six minutes, both
+# with a gap of 1e-6. The certified weights are the ones multistart already finds, so the certificate adds a proof,
+# not a better fit.
+#
+# **Symmetry breaking is what makes the 7-weight case possible.** On the full box, every minimum appears $2^H H!$
+# times. For $H = 1$ that costs a factor of about 3 in nodes (5231 against 1833). For $H = 2$, the full box ends its
+# 300 s with a lower bound of 0.012 against the optimum 0.055, while the symmetry-broken box is certified. The choice
+# of ordering matters too: ordering the units by bias took 691k nodes, ordering them by input weight 977k, for the
+# same certificate. Nothing here predicts which ordering is cheaper; we tried both.
+#
+# **Where it stops.** The 10-weight network ($H = 3$) is not certified: after 600 s and a million nodes its lower
+# bound is still 0, which is no better than the trivial bound for a squared loss, so it has no line on the log axis.
+# The best fit (0.00063, from multistart and from the solver) is very likely optimal, but nothing here proves it.
+# The likely reason is how a training loss is built: a mean over the data points of squared residuals, each a sum of
+# products $v_j \tanh(w_j x_k + b_j)$. Over a wide box each product is relaxed loosely, and the relaxations of the
+# 20 residuals are formed separately, so the looseness adds up instead of cancelling. The boxes have to become
+# very small in every weight before the bound becomes informative, and the number of boxes grows exponentially
+# with the number of weights.
+#
+# **The box matters.** Both certified optima have a weight on the edge of $[-3, 3]$ ($w_1 = 3$ for $H = 1$,
+# $v_1 = 3$ for $H = 2$): the network would like a steeper or larger unit than the box allows. The certificate is
+# global over the box, not over all weights, and a wider box makes the search harder.
+#
+# **Summary.** jaxglobal can train a network to a proven global optimum, but only a tiny one: a handful of
+# weights, a bounded box, and symmetry broken by hand. At that size multistart training already finds the global
+# optimum from most starts (77-91% here). The certificate is worth having when the question is about the landscape
+# itself, for example whether a better fit exists at all, or how wide the set of near-optimal weights is. Notebook
+# 18 uses it that way.

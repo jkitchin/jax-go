@@ -322,4 +322,40 @@ plt.savefig("../figures/nn_training_sublevel.png", dpi=150)
 # %% [markdown]
 # ## Discussion
 #
-# DISCUSSION_PLACEHOLDER
+# **How rough.** Not very, at this size. After removing the symmetric copies, each network has 6 distinct minima
+# among 1000 starts. The global one is reached from 78% ($H = 1$) and 89% ($H = 2$) of the starts. The next best
+# are well separated in loss: 0.398 and 0.403 for $H = 1$ (against 0.310), and 0.147 for $H = 2$ (against
+# 0.055). The minima reached by a single start each may be flat regions where L-BFGS-B stopped rather than real
+# basins; multistart cannot tell them apart. The certificate settles the one question that multistart cannot:
+# nothing lies below the dashed line.
+#
+# **Degeneracy from symmetry.** L-BFGS-B reaches all of the symmetric copies of the global minimum: 2 for
+# $H = 1$ and 8 for $H = 2$. In the raw weights, the global optimum looks like 2 or 8 separate minima. After
+# canonicalization it is one point. Any degeneracy beyond these copies has to show up in the sublevel boxes.
+#
+# **Degeneracy near the optimum, $H = 1$.** All 24 solves are proven, so the boxes are exact: the proven and attained
+# ends agree. Within 1% of $f^*$, the input weight is pinned against the edge of the box ($w_1 \in [2.71, 3]$),
+# and the other weights are confined to small intervals. The near-optimal set is a small region, so the minimum
+# is not degenerate beyond its symmetry. It widens smoothly at 10%. At 50%, every weight fills the box, because
+# the level $f^* + \varepsilon = 0.465$ is above the variance of the data (0.417). At that level a constant fit is
+# good enough. A dead unit ($v_1 = 0$, any $w_1$ and $b_1$) is within $\varepsilon$, and so is a saturated unit used
+# as a second bias ($v_1 \tanh(\cdot) \approx \mp 3$ offsetting $c = \pm 3$). These flat directions are a real
+# degeneracy of the model, which no symmetry constraint removes.
+#
+# **$H = 2$.** Only 1 of the 14 solves finishes in its 30 s, so here the proven ranges are outer bounds and the
+# truth lies between the dark and light bars. Even these loose bounds say something definite. Every network within
+# 10% of $f^*$ has one unit with $w \le 0$ and one with $w \ge 0$, and both output weights are bounded away from
+# zero ($v_1 \ge 0.75$, $v_2 \ge 0.50$). So no near-optimal network has a dead unit, and the degeneracy seen for
+# $H = 1$ at large $\varepsilon$ does not appear at this level. Ordering the units by $w$ is what makes the two units
+# distinguishable here. With an ordering by $b$, which nearly ties at the optimum ($-0.024$ and $-0.006$), the
+# two units can swap within $\varepsilon$; in an earlier run of this notebook with that ordering, the ranges of
+# $w_1$ and $w_2$ came out identical.
+#
+# **Checks.** Every multistart endpoint within $\varepsilon$, after canonicalization, lies inside the proven box
+# (0 outside, for each tolerance).
+#
+# **Cost and scope.** With 4 weights a full set of boxes takes under a minute per tolerance. With 7 weights, exact boxes would
+# take several minutes per solve, so a time limit and outer bounds are the practical compromise. With 10 weights
+# even the optimum is not certified (notebook 17). A cheaper certified view of the landscape is a profile: the
+# minimum loss with one weight fixed, along a grid of values. Each point is a global solve over the remaining
+# weights on a smaller box.
