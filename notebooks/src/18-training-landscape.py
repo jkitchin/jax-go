@@ -500,11 +500,28 @@ plt.savefig("../figures/nn_training_profiles.png", dpi=150)
 # two units can swap within $\varepsilon$; in an earlier run of this notebook with that ordering, the ranges of
 # $w_1$ and $w_2$ came out identical.
 #
+# **Profiles.** They show the same structure as curves. For $H = 1$ (163 of the 164 points proven; the other is the
+# degenerate $w_1 = 0$, which ends with a bracket of 1e-4):
+#
+# * $w_1$: the second-best minimum (0.3976) is a separate dip at $w_1 \approx -1.5$. On $-0.5 \lesssim w_1 \le 0$ the
+#   profile is flat at the variance of the data, because there the unit cannot do better than a constant. From $w_1 = 0$
+#   the loss falls all the way to the edge of the box, so the box is what holds the optimum at $w_1 = 3$;
+# * $b_1$: one smooth well around 0, with the other minima at the edges of the box;
+# * $v_1$ and $c$: a narrow well and then a flat plateau, near 0.405, on both sides. Beyond the well, a large $v_1$ or a large
+#   offset $c$ is absorbed by a saturated unit, which is the flat-direction degeneracy seen in the 50% box, now
+#   along the whole range.
+#
+# For $H = 2$ (21 of 26 points proven in 30 s; the rest are drawn as brackets), the profile of $w_1$ is flat at exactly
+# 0.3102 for $w_1 \ge 0$. That is the optimum of the 1-unit network: when both units increase, the second one adds
+# nothing. The shelf near 0.147 at $w_1 \approx -2$ to $-1.5$ is the second-best $H = 2$ minimum. The local profile
+# (gray) agrees with every proven point and lies inside every bracket. At this size, local search with a weight
+# fixed already finds the best fit, and the certificate is what makes the curve a proven lower envelope.
+#
 # **Checks.** Every multistart endpoint within $\varepsilon$, after canonicalization, lies inside the proven box
-# (0 outside, for each tolerance).
+# (0 outside, for each tolerance), and so does every profile grid value whose loss is within $\varepsilon$.
 #
 # **Cost and scope.** With 4 weights a full set of boxes takes under a minute per tolerance. With 7 weights, exact boxes would
 # take several minutes per solve, so a time limit and outer bounds are the practical compromise. With 10 weights
-# even the optimum is not certified (notebook 17). A cheaper certified view of the landscape is a profile: the
-# minimum loss with one weight fixed, along a grid of values. Each point is a global solve over the remaining
-# weights on a smaller box.
+# even the optimum is not certified (notebook 17). Profiles are cheaper per point than boxes: a 41-point profile of
+# one weight takes 30 to 45 s for $H = 1$, because fixing a weight leaves a smaller problem. For $H = 2$ a 13-point
+# profile takes about 3 minutes, and a few points stay brackets at 30 s each.

@@ -29,7 +29,7 @@ jaxglobal's.
 | Notebook | Contents |
 |---|---|
 | `17-certified-training.ipynb` | Training a tiny tanh network (1 input, H hidden units, 1 output; 4, 7 and 10 weights) to a certified global minimum of its training loss, with the weights as the variables. Symmetry-breaking constraints (`v ≥ 0` and an ordering of the hidden units) against the full box, the choice of ordering, how the cost grows with the number of weights, and multistart L-BFGS-B as the baseline. Writes `figures/nn_certified_training.png`. |
-| `18-training-landscape.ipynb` | The landscape around the certified optimum: the distribution of 1000 multistart L-BFGS-B minima (how rough it is, how often each basin is reached, the symmetric copies), and certified ε-sublevel boxes, the proven range of each weight over all weights whose loss is within ε of the optimum (how degenerate the minima are). Writes `figures/nn_training_multistart.png` and `figures/nn_training_sublevel.png`. |
+| `18-training-landscape.ipynb` | The landscape around the certified optimum: the distribution of 1000 multistart L-BFGS-B minima (how rough it is, how often each basin is reached, the symmetric copies), and certified ε-sublevel boxes, the proven range of each weight over all weights whose loss is within ε of the optimum (how degenerate the minima are), and certified profiles, the minimum loss with one weight fixed along a grid, against local L-BFGS-B profiles. Writes `figures/nn_training_multistart.png`, `figures/nn_training_sublevel.png` and `figures/nn_training_profiles.png`. |
 
 ## Comparison with Pyomo
 

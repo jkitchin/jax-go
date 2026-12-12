@@ -29,7 +29,7 @@ call.
 | notebook | contents |
 |---|---|
 | [17 Certified training](17-certified-training.ipynb) | A tiny tanh network (4, 7 and 10 weights) trained to a certified global minimum of its training loss, with the weights as the variables: symmetry-breaking constraints, how the cost grows with the number of weights, and multistart L-BFGS-B as the baseline. |
-| [18 Training landscape](18-training-landscape.ipynb) | How rough the loss landscape is and how degenerate its minima are: the distribution of multistart minima against the certified optimum, and certified ε-sublevel boxes, the proven range of each weight over all weights within ε of the optimal loss. |
+| [18 Training landscape](18-training-landscape.ipynb) | How rough the loss landscape is and how degenerate its minima are: the distribution of multistart minima against the certified optimum, certified ε-sublevel boxes, the proven range of each weight over all weights within ε of the optimal loss, and certified profiles of the loss along each weight. |
 
 ## Comparison with Pyomo
 
