@@ -29,11 +29,12 @@
 # **Symmetry.** $\tanh$ is odd, so flipping the signs of $w_j$, $b_j$ and $v_j$ together leaves the network unchanged,
 # and so does reordering the hidden units. Every minimum therefore has $2^H H!$ exact copies (2 for $H=1$, 8 for
 # $H=2$, 48 for $H=3$), and branch and bound has to prove each of them separately. Two constraints keep exactly one
-# copy: $v_j \ge 0$ (a bound) and $w_1 \le w_2 \le \dots$ (an inequality). They do not change the optimal loss.
+# copy: $v_j \ge 0$ (a bound) and an ordering of the units, $b_1 \le b_2 \le \dots$ or $w_1 \le w_2 \le \dots$ (an
+# inequality). They do not change the optimal loss, but which ordering is used changes the cost.
 #
 # Notebook 18 uses the certificate to look at the landscape around the optimum.
 #
-# Run time: about 20 minutes on a 4-core cloud VM, most of it in the solves that hit their time limit.
+# Run time: about 35 minutes on a 4-core cloud VM, most of it in the solves of the 7- and 10-weight networks.
 
 # %%
 import time
@@ -73,11 +74,12 @@ def full_box(H):
     return np.full(3 * H + 1, -B), np.full(3 * H + 1, B), None
 
 
-def canonical_box(H):
-    """v >= 0 in the box, and w_1 <= ... <= w_H as an inequality (None for H = 1)."""
+def canonical_box(H, by="b"):
+    """v >= 0 in the box, and the units ordered by their bias b (or input weight w), as an inequality."""
     lo, hi, _ = full_box(H)
     lo[2 * H : 3 * H] = 0.0
-    order = (lambda p: p[: H - 1] - p[1:H]) if H > 1 else None
+    k = H if by == "b" else 0
+    order = (lambda p: p[k : k + H - 1] - p[k + 1 : k + H]) if H > 1 else None
     return lo, hi, order
 
 
@@ -118,22 +120,27 @@ for H in (1, 2, 3):
 # %% [markdown]
 # ## Certified training, with and without the symmetry constraints
 #
-# Each solve has a time limit; a solve that reaches it returns its best weights and a proven lower bound, so the
-# remaining gap says how far from certified it is.
+# The full box (all symmetric copies) and the symmetry-broken box, for $H = 1$ and 2; for $H = 2$ both orderings;
+# for $H = 3$ only the symmetry-broken box (48 copies of every minimum in the full box). Some solves have a time
+# limit; a solve that reaches it returns its best weights and a proven lower bound, so the remaining gap says how
+# far from certified it is.
 
 # %%
-TIME_LIMIT = 300
+CASES = [  # (H, label, box, time limit in s)
+    (1, "full box", full_box(1), np.inf),
+    (1, "symmetry broken", canonical_box(1), np.inf),
+    (2, "full box", full_box(2), 300),
+    (2, "symmetry broken", canonical_box(2, "b"), np.inf),
+    (2, "ordered by w", canonical_box(2, "w"), np.inf),
+    (3, "symmetry broken", canonical_box(3, "b"), 600),
+]
 runs = {}
-for H in (1, 2, 3):
-    for label, box in (("full box", full_box), ("symmetry broken", canonical_box)):
-        if H == 3 and label == "full box":
-            continue  # 48 copies of every minimum: hopeless at this time limit
-        lo, hi, order = box(H)
-        t = time.time()
-        r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=TIME_LIMIT)
-        runs[H, label] = r
-        print(f"H = {H}, {label:15s}: {r.status:10s} f = {r.fun:.7g}  lower bound = {r.lower_bound:.7g}  "
-              f"gap = {r.gap:.2e}  {r.nodes:7d} nodes  {time.time() - t:4.0f} s")
+for H, label, (lo, hi, order), tl in CASES:
+    t = time.time()
+    r = minimize(make_loss(H), lo, hi, ineq=order, time_limit=tl)
+    runs[H, label] = r
+    print(f"H = {H}, {label:15s}: {r.status:10s} f = {r.fun:.7g}  lower bound = {r.lower_bound:.7g}  "
+          f"gap = {r.gap:.2e}  {r.nodes:7d} nodes  {time.time() - t:4.0f} s")
 
 # %% [markdown]
 # The certified weights, and how the best multistart result compares with the proven bounds.
@@ -157,7 +164,7 @@ for k, ((H, label), r) in enumerate(runs.items()):
     if len(h) == 0:
         continue
     c = f"C{H - 1}"
-    ls = "-" if label == "symmetry broken" else ":"
+    ls = {"symmetry broken": "-", "full box": ":", "ordered by w": "--"}[label]
     pos = h[:, 2] > 0  # the lower bound starts below zero, off a log axis
     ax.plot(h[:, 1], h[:, 3], ls, color=c, lw=1, alpha=0.6)
     ax.plot(h[pos, 1], h[pos, 2], ls, color=c, lw=2, label=f"H = {H}, {label}")

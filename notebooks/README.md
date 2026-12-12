@@ -1,6 +1,6 @@
 # Notebooks
 
-Executed notebooks with prose, math and figures. Notebooks 01–06, 14 and 15 show how jaxglobal works and how it performs; 16 applies it to a process flowsheet built with difflow; 07–13 write the
+Executed notebooks with prose, math and figures. Notebooks 01–06, 14 and 15 show how jaxglobal works and how it performs; 16 applies it to a process flowsheet built with difflow; 17–18 train tiny neural networks to a certified optimum and map their loss landscape; 07–13 write the
 same optimization models in Pyomo and as plain Python/JAX functions for jaxglobal, solve both, and compare objective, certified
 bound, time and status, with Pyomo's strengths (integers, mature solvers, sparse structure, duals, ecosystem) discussed alongside
 jaxglobal's.
@@ -23,6 +23,13 @@ jaxglobal's.
 | Notebook | Contents |
 |---|---|
 | `16-flowsheet-optimization.ipynb` | A reactor–flash–recycle flowsheet (series reactions A → B → C, a CSTR or a PFR, a flash drum, vapor recycle, profit with $V^{0.6}$ capital costs) built with [difflow](https://github.com/jkitchin/differentiable-flowsheets). Multistart L-BFGS-B with difflow's exact gradients ends at three different local optima; jaxglobal solves the reactor choice (binary), size and recycle with a certificate (4 to 10 minutes on a 4-core cloud VM, compilation included; the search tree varies between runs). Why difflow's simulator cannot be handed to jaxglobal directly (Newton and fixed-point `while_loop`s), the equation form used instead (tear streams, Rachford–Rice as a complementarity condition), checks against difflow's units, and what did not work. Needs `difflow`. |
+
+## Training neural networks to global optimality
+
+| Notebook | Contents |
+|---|---|
+| `17-certified-training.ipynb` | Training a tiny tanh network (1 input, H hidden units, 1 output; 4, 7 and 10 weights) to a certified global minimum of its training loss, with the weights as the variables. Symmetry-breaking constraints (`v ≥ 0` and an ordering of the hidden units) against the full box, the choice of ordering, how the cost grows with the number of weights, and multistart L-BFGS-B as the baseline. Writes `figures/nn_certified_training.png`. |
+| `18-training-landscape.ipynb` | The landscape around the certified optimum: the distribution of 1000 multistart L-BFGS-B minima (how rough it is, how often each basin is reached, the symmetric copies), and certified ε-sublevel boxes, the proven range of each weight over all weights whose loss is within ε of the optimum (how degenerate the minima are). Writes `figures/nn_training_multistart.png` and `figures/nn_training_sublevel.png`. |
 
 ## Comparison with Pyomo
 

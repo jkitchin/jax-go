@@ -24,6 +24,13 @@ call.
 |---|---|
 | [16 Flowsheet optimization](16-flowsheet-optimization.ipynb) | A reactor–flash–recycle flowsheet built with [difflow](https://github.com/jkitchin/differentiable-flowsheets): local optimization with difflow's exact gradients ends at three different designs; jaxglobal chooses the reactor, its size and the recycle with a certificate of global optimality, and the certified design is re-simulated with difflow. |
 
+## Training neural networks
+
+| notebook | contents |
+|---|---|
+| [17 Certified training](17-certified-training.ipynb) | A tiny tanh network (4, 7 and 10 weights) trained to a certified global minimum of its training loss, with the weights as the variables: symmetry-breaking constraints, how the cost grows with the number of weights, and multistart L-BFGS-B as the baseline. |
+| [18 Training landscape](18-training-landscape.ipynb) | How rough the loss landscape is and how degenerate its minima are: the distribution of multistart minima against the certified optimum, and certified ε-sublevel boxes, the proven range of each weight over all weights within ε of the optimal loss. |
+
 ## Comparison with Pyomo
 
 Each of these writes the same optimization model in Pyomo and as a plain
