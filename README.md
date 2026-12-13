@@ -155,7 +155,7 @@ solvers on general problems (see [Limitations](#limitations)).
 Narrated, executed notebooks in [`notebooks/`](notebooks/README.md) walk through
 the relaxations, branch and bound, the test problems, the comparison with
 equation-based solvers, batched throughput and Gaussian-process surrogates
-(01–06), apply it to a process flowsheet built with difflow (16), then compare jaxglobal with Pyomo model by model (07–13).
+(01–06), apply it to a process flowsheet built with difflow (16), train tiny neural networks to a certified optimum and map their loss landscape (17–18), then compare jaxglobal with Pyomo model by model (07–13).
 
 ## How it works
 

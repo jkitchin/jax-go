@@ -104,6 +104,9 @@ nav:
           - "15 Integrated posterior variance": notebooks/15-integrated-posterior-variance.ipynb
       - Applications:
           - "16 Flowsheet optimization": notebooks/16-flowsheet-optimization.ipynb
+      - Training neural networks:
+          - "17 Certified training": notebooks/17-certified-training.ipynb
+          - "18 Training landscape": notebooks/18-training-landscape.ipynb
       - Comparison with Pyomo:
           - "07 Overview": notebooks/07-pyomo-overview.ipynb
           - "08 Basics": notebooks/08-pyomo-basics.ipynb

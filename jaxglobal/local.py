@@ -20,25 +20,21 @@ The optax backend removes bounds by the reparameterization
 
 which reaches the bounds exactly (at z = +-pi/2, where dx/dz = 0) and stays
 well conditioned there: f is quadratic in z around a bound-active optimum.
-A sigmoid map would push bound optima to z = +-inf instead. are removed by the reparameterization
-
-    x = lo + (hi - lo) * (1 + sin z) / 2,
-
-which reaches the bounds exactly (at z = +-pi/2, where dx/dz = 0) and stays
-well conditioned there: f is quadratic in z around a bound-active optimum.
 A sigmoid map would push bound optima to z = +-inf instead.
 
 Constraints use an augmented Lagrangian (Hestenes-Powell-Rockafellar):
 
     L(x) = f(x) + lam.h + rho/2 |h|^2 + 1/(2 rho) sum(max(0, mu + rho g)^2 - mu^2)
 
-with optax.lbfgs as the inner solver. Every loop has a fixed trip count, so a
+with optax.lbfgs as the inner solver. Every loop has a bounded trip count (optax's line
+search through ``_capped_while_loops``), so a
 solve is a pure function and ``vmap``s over many starting points at once.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import threading
 
 import jax
 import jax.numpy as jnp
@@ -63,12 +59,89 @@ def _box_map(lo, hi):
     return to_x, to_z
 
 
+LINESEARCH_MAX_TRIPS = 100  # optax's zoom line search stops itself after 20 steps
+_CAP = threading.local()
+_INSTALL = threading.Lock()
+
+
+def _install_while_loop_cap():
+    """Route optax's line-search ``jax.lax.while_loop`` through a wrapper that can bound its trips.
+
+    Under ``jax.vmap``, the zoom line search of ``optax.lbfgs`` (optax 0.2.9, jax 0.11.2) can
+    run on after its own step limit: at a flat, converged point its state stays
+    ``done = failed = False`` while the count passes 20, and the solve never returns. The
+    same code without ``vmap`` stops after 2 steps. The wrapper adds ``trips < cap`` to the
+    loop condition while ``_capped_while_loops`` is active (on this thread, i.e. while
+    jaxglobal traces its own solver); otherwise it is ``jax.lax.while_loop`` unchanged, so
+    other optax users in the process are not affected. A loop that stops within the cap
+    gives bit-identical results.
+    """
+    try:
+        import optax._src.linesearch as ls
+    except ImportError:  # optax reorganized: no cap, the solver still works
+        return
+    with _INSTALL:
+        if not getattr(ls.jax, "_jaxglobal_cap", False):
+            ls.jax = _capping_jax(ls.jax)
+
+
+def _capping_jax(real_jax):
+    """A stand-in for the ``jax`` module whose ``lax.while_loop`` honours ``_CAP.trips``."""
+    real_while = real_jax.lax.while_loop
+
+    def while_loop(cond_fun, body_fun, init_val):
+        cap = getattr(_CAP, "trips", None)
+        if cap is None:
+            return real_while(cond_fun, body_fun, init_val)
+        _, out = real_while(lambda c: (c[0] < cap) & cond_fun(c[1]),
+                            lambda c: (c[0] + 1, body_fun(c[1])), (jnp.asarray(0), init_val))  # fmt: skip
+        return out
+
+    class _Lax:
+        def __getattr__(self, name):
+            return getattr(real_jax.lax, name)
+
+    class _Jax:
+        _jaxglobal_cap = True
+        lax = _Lax()
+
+        def __getattr__(self, name):
+            return getattr(real_jax, name)
+
+    _Lax.while_loop = staticmethod(while_loop)
+    return _Jax()
+
+
+class _capped_while_loops:
+    """Context manager: bound optax's line-search loops to ``trips`` while tracing on this thread."""
+
+    def __init__(self, trips):
+        self.trips = trips
+
+    def __enter__(self):
+        _install_while_loop_cap()
+        self.prev = getattr(_CAP, "trips", None)
+        _CAP.trips = self.trips
+
+    def __exit__(self, *exc):
+        _CAP.trips = self.prev
+
+
 def _lbfgs(fun, z0, iters):
     """optax L-BFGS (zoom line search) with a fixed number of iterations.
 
     Steps that produce non-finite values are rejected (the iterate is kept), so
     functions with singularities inside the box cannot poison the batch.
+
+    optax's zoom line search is traced with ``_capped_while_loops``: under ``jax.vmap`` it
+    can keep looping after its 20-step limit, so a solve never returns (seen at a flat,
+    converged point with a variable fixed at 0; tests/test_local.py).
     """
+    with _capped_while_loops(LINESEARCH_MAX_TRIPS):
+        return _lbfgs_traced(fun, z0, iters)
+
+
+def _lbfgs_traced(fun, z0, iters):
     opt = optax.lbfgs()
     vg = optax.value_and_grad_from_state(fun)
 
