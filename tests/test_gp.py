@@ -550,3 +550,15 @@ def test_nipv_global_max_certified():
     G = np.linspace(-1, 1, 201)
     v = np.asarray(jax.jit(jax.vmap(ipv))(jnp.asarray([[a, b] for a in G for b in G])))
     assert r.lower_bound <= v.min() + 1e-9 and r.fun <= v.min() + 1e-6
+
+
+@pytest.mark.parametrize("kernel", ["matern52", "se"])
+def test_cov_solve_with_as_many_reference_points_as_inputs(kernel):
+    """Each output of ``gp_cov`` depends on every input, also when M = n (its output then has the shape of x)."""
+    Z, ls, A = np.array([[-0.9, -0.9]]), np.array([0.05, 0.05]), np.array([[1 / 1.01]])
+    Xref = np.array([[0.6, -0.6], [-0.6, 0.6]])  # the minimizer is off the box diagonal
+    f = lambda x: -gp_cov(x, Z, ls, A, 1.0, Xref, kernel=kernel)[0] + 0.1 * jnp.sum(x**2)  # noqa: E731
+    r = minimize(f, LO, HI, time_limit=60)
+    assert r.lower_bound <= float(f(jnp.asarray(Xref[0])))
+    assert r.status == "optimal"
+    np.testing.assert_allclose(r.x, Xref[0], atol=1e-2)
