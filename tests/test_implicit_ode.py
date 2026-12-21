@@ -17,6 +17,14 @@ from jaxglobal.bnb import make_bounder
 from jaxglobal.implicit import point_enclosure
 from jaxglobal.implicit_ode import OK, STATE_FAILED, enclose_trajectory, grid
 
+
+@pytest.fixture(autouse=True)
+def _drop_compiled_functions():
+    """Free each test's compiled functions. Kept until the end of the file they hold about 60,000 memory
+    mappings, close to the Linux default limit per process (``vm.max_map_count`` = 65,530), and XLA aborts there."""
+    yield
+    jax.clear_caches()
+
 # ---------------------------------------------------------------------------
 # Scalar decay y' = -theta y: y_k = prod_j 1 / (1 + h_j theta)
 # ---------------------------------------------------------------------------
