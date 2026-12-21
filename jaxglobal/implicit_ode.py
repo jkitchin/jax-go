@@ -29,7 +29,8 @@ with ``D^2 f`` the second directional derivative of ``f(t_{k+1}, ., .)`` in ``(t
 (``jax.jvp`` of ``jax.jvp``); ``S_0 = 0``, ``T_0 = 0``.
 
 Point rule: a ``lax.scan`` over the steps; each step is ``implicit.newton`` (projected Newton in the
-state box, warm-started from ``y_k``; NaN unless ``max|G| <= tol``), then dense solves with ``A``.
+state box, warm-started from ``y_k``; NaN unless ``max|G| <= tol``
+up to rounding, ``implicit.newton``), then dense solves with ``A``.
 
 Interval rule (``enclose_trajectory``): a ``lax.while_loop`` over the steps. Step ``k`` encloses
 ``y_{k+1}`` by ``implicit.enclose_state`` on the step block with input box

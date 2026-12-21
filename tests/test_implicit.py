@@ -402,3 +402,30 @@ def test_root_on_state_boundary():
     assert not bool(enclose_state(tight, *box)[2])
     assert bool(enclose_state(slack, *box)[2])
     assert bool(enclose_state(tight, jnp.array([1.05]), jnp.array([1.1]))[2])
+
+
+def test_newton_accepts_rounding_level_residuals():
+    """For states of size 1e7 the rounding of F alone exceeds the absolute ``tol``; the root is still returned."""
+    blk = Implicit(lambda x, y: 1.1 * y + 0.3 * x[0] * y - 1e7, [0.0], [1e7], tol=1e-12, name="large")
+    xs = jnp.linspace(0.1, 3.0, 200)[:, None]
+    np.testing.assert_allclose(jax.vmap(blk)(xs)[:, 0], 1e7 / (1.1 + 0.3 * xs[:, 0]), rtol=1e-13)
+
+
+def test_newton_rejects_an_unconverged_large_state():
+    """The rounding allowance does not accept an iterate that is not a root."""
+    blk = Implicit(lambda x, y: y**3 - 1e15 * x, [0.0], [1e6], newton_iters=3, name="unconverged")
+    assert np.isnan(blk(jnp.array([1.0]))[0])
+
+
+@pytest.mark.parametrize("m", [2, 3])
+def test_linsolve_point_matrices_not_lost_to_rounding(m):
+    """Without ``safe``, the rounding of a point system can empty the Gauss-Seidel intersection: keep the box."""
+    rng = np.random.default_rng(0)
+    A = rng.normal(size=(50000, m, m))
+    A = A[np.linalg.cond(A) < 100]
+    B = rng.normal(size=(len(A), m, 1))
+    lo, hi, ok = enclose_linsolve(jnp.asarray(A), jnp.asarray(A), jnp.asarray(B), jnp.asarray(B))
+    assert bool(jnp.all(ok)) and bool(jnp.all(lo <= hi))
+    X = np.linalg.solve(A, B)
+    np.testing.assert_allclose(lo, X, rtol=1e-9, atol=1e-9)
+    np.testing.assert_allclose(hi, X, rtol=1e-9, atol=1e-9)

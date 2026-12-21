@@ -89,6 +89,7 @@ from .univariate import SMOOTH_IF
 EPS = float(jnp.finfo(jnp.float64).eps)
 NEWTON_ITERS = 30  # projected Newton steps of the point solve
 KRAWCZYK_ITERS = 8  # tightening steps of the state enclosure
+RESIDUAL_ULPS = 64  # a point residual this many ulps of its terms is rounding, not a failed solve
 LINSOLVE_ITERS = 4  # tightening steps of the linear-system enclosure
 INFLATE, INFLATE_ABS = 0.1, 1e-12  # epsilon-inflation of the Krawczyk test box (relative to its width, absolute)
 
@@ -104,7 +105,8 @@ class Implicit:
     ``F(x, y)`` takes 1-D arrays ``x`` (n,) and ``y`` (m,) and returns (m,).
     ``F`` must be smooth (C^2) on a neighbourhood of ``X x Y``, and must not
     close over traced values. ``y0`` is the Newton start (default: the middle
-    of the box); ``tol`` the residual ``max|F|`` a point solve must reach.
+    of the box); ``tol`` the residual ``max|F|`` a point solve must reach, up
+    to the rounding of ``F`` itself (``newton``).
 
     The object is a primitive parameter: create it once, outside the
     function being optimized. Its ``repr`` is a digest of ``F``'s jaxpr, its
@@ -192,8 +194,11 @@ def newton(block, x, y_start=None):
     """Projected Newton root of ``F(x, .)`` in the block's box (one ``x`` (n,)), from ``y_start``
     (default ``block.y0``); NaN where it fails.
 
-    Fails when the residual stays above ``tol``, the iterate is not finite, or
-    the root is not in ``[y_lo, y_hi]``. The result is an approximate root: it
+    Fails when a residual stays above both ``tol`` and its own rounding level, the
+    iterate is not finite, or the root is not in ``[y_lo, y_hi]``. The rounding level is
+    ``RESIDUAL_ULPS`` ulps of ``|F_x| |x| + |F_y| |y|``, the size of the terms that cancel in
+    ``F`` at a root: for large states it exceeds any fixed ``tol``. It is a multiple of the
+    ulp, not of ``tol``, so that an iterate that has not converged is still rejected. The result is an approximate root: it
     is never used as a certificate (``enclose_state`` is).
     """
     F, lo, hi = block.F, jnp.asarray(block.y_lo), jnp.asarray(block.y_hi)
@@ -206,7 +211,10 @@ def newton(block, x, y_start=None):
     # a while_loop (not differentiated: the JVP rule is the implicit function theorem); compiled once
     _, y = jax.lax.while_loop(lambda c: c[0] < block.newton_iters, step, (jnp.asarray(0), jnp.asarray(block.y0 if y_start is None else y_start, x.dtype)))
     r = F(x, y)
-    ok = jnp.all(jnp.isfinite(y)) & (jnp.max(jnp.abs(r)) <= block.tol)
+    Jx, Jy = jax.jacfwd(F, (0, 1))(x, y)
+    rounding = RESIDUAL_ULPS * EPS * (jnp.abs(Jx) @ jnp.abs(x) + jnp.abs(Jy) @ jnp.abs(y))
+    small = (jnp.abs(r) <= block.tol) | (jnp.isfinite(rounding) & (jnp.abs(r) <= rounding))
+    ok = jnp.all(jnp.isfinite(y)) & jnp.all(small)
     return jnp.where(ok, y, jnp.nan)
 
 
@@ -383,7 +391,10 @@ def enclose_linsolve(Alo, Ahi, Blo, Bhi, safe=False, iters=LINSOLVE_ITERS):
     for _ in range(iters):
         CSlo, CShi = _imat(Clo, Chi, Slo, Shi, safe)
         Nlo, Nhi = _pad(Zlo + CSlo, Zhi + CShi, jnp.abs(Zlo) + jnp.abs(Zhi) + jnp.abs(CSlo) + jnp.abs(CShi), safe, 2)
-        Slo, Shi = jnp.maximum(Slo, Nlo), jnp.minimum(Shi, Nhi)
+        # an entry's solutions are in both intervals; they can only be disjoint by the rounding of a (nearly)
+        # point system without ``safe``: keep the previous interval
+        Tlo, Thi = jnp.maximum(Slo, Nlo), jnp.minimum(Shi, Nhi)
+        Slo, Shi = jnp.where(Tlo <= Thi, Tlo, Slo), jnp.where(Tlo <= Thi, Thi, Shi)
     ok = ok & jnp.all(Slo <= Shi, axis=(-2, -1))
     inf = jnp.inf
     return jnp.where(ok[..., None, None], Slo, -inf), jnp.where(ok[..., None, None], Shi, inf), ok

@@ -302,3 +302,11 @@ def test_decay_fit_minimize():
                  abs_tol=1e-10, time_limit=120)  # fmt: skip
     assert r.status == "optimal" and r.verified
     assert abs(r.x[0] - 1.3) < 1e-4 and r.lower_bound <= r.fun <= 1e-10
+
+
+def test_large_states():
+    """Decay from 1e5: the rounding of a step's residual is above the absolute ``tol = 1e-12``."""
+    big = BackwardEuler(lambda t, y, th: -th[0] * y, [1e5], TIMES, [-1e4], [1.5e5], name="big")
+    ths = jnp.linspace(0.1, 3.0, 300)
+    ref = jnp.stack([1e5 * decay_exact(float(t))[0] for t in ths])
+    np.testing.assert_allclose(jax.jit(jax.vmap(big))(ths[:, None])[:, :, 0], ref, rtol=1e-12)

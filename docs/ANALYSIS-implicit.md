@@ -21,7 +21,7 @@ that reason.
 
 | primitive | point value | derivative | interval rule |
 |---|---|---|---|
-| `implicit_solve(x)` | projected Newton from `y0`; NaN unless `max|F| <= tol` and `y` in `Y` | `dy = linsolve(F_y, -F_x dx)`, `F_x`, `F_y` from `jax.jacfwd(F)` at `(x, y)` | `enclose_state` |
+| `implicit_solve(x)` | projected Newton from `y0`; NaN unless `max|F| <= tol` (or `|F|` is at its rounding level) and `y` in `Y` | `dy = linsolve(F_y, -F_x dx)`, `F_x`, `F_y` from `jax.jacfwd(F)` at `(x, y)` | `enclose_state` |
 | `implicit_linsolve(A, B)` | `jnp.linalg.solve` | `linsolve(A, dB - dA X)`; transpose `linsolve(A^T, ct)` | `enclose_linsolve` |
 
 The residual is kept as a traceable function (`Implicit.F` and its jaxprs) apart from the solver, so
@@ -129,7 +129,8 @@ margin by at most `SAFE_K` ulps. Second, `jnp.linalg.inv` and `solve` may be ina
 allowed: only `R` comes from them, and any `R` is valid.
 
 Not certified in either mode: the incumbent. Its value is `f` at a Newton root with residual at most
-`tol`. `implicit.point_enclosure(fn, x)` gives the enclosure of `fn(x)` at a point, but `minimize`
+`tol`, or at most `RESIDUAL_ULPS` = 64 ulps of `|F_x| |x| + |F_y| |y|` where that is larger (states of
+large magnitude, where the rounding of `F` alone exceeds a fixed `tol`). `implicit.point_enclosure(fn, x)` gives the enclosure of `fn(x)` at a point, but `minimize`
 does not use it.
 
 ## Results
