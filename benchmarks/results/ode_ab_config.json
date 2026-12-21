@@ -1,0 +1,134 @@
+{
+ "time_limit_s": 600.0,
+ "abs_gap": 1e-06,
+ "rel_gap": 0.0001,
+ "feas_tol": 1e-06,
+ "y_gasoil": [
+  [
+   -0.1,
+   -0.1
+  ],
+  [
+   1.1,
+   1.1
+  ]
+ ],
+ "y_methanol": [
+  [
+   -0.05,
+   -0.05,
+   -0.05
+  ],
+  [
+   1.05,
+   1.05,
+   1.05
+  ]
+ ],
+ "plan": [
+  [
+   "gasoil",
+   "reduced",
+   0.1
+  ],
+  [
+   "gasoil",
+   "reduced_noab",
+   0.1
+  ],
+  [
+   "gasoil",
+   "reduced_safe",
+   0.1
+  ],
+  [
+   "gasoil",
+   "sim",
+   0.1
+  ],
+  [
+   "gasoil",
+   "sim_noab",
+   0.1
+  ],
+  [
+   "gasoil",
+   "baron_sim",
+   0.1
+  ],
+  [
+   "gasoil",
+   "couenne_sim",
+   0.1
+  ],
+  [
+   "gasoil",
+   "rk4",
+   0.1
+  ],
+  [
+   "gasoil",
+   "rk4_noab",
+   0.1
+  ],
+  [
+   "gasoil",
+   "couenne_rk4",
+   0.1
+  ],
+  [
+   "gasoil",
+   "reduced",
+   0.05
+  ],
+  [
+   "gasoil",
+   "couenne_sim",
+   0.05
+  ],
+  [
+   "gasoil",
+   "reduced",
+   0.025
+  ],
+  [
+   "gasoil",
+   "couenne_sim",
+   0.025
+  ],
+  [
+   "gasoil",
+   "reduced",
+   0.0125
+  ],
+  [
+   "gasoil",
+   "couenne_sim",
+   0.0125
+  ],
+  [
+   "methanol",
+   "reduced",
+   0.2
+  ],
+  [
+   "methanol",
+   "couenne_sim",
+   0.2
+  ],
+  [
+   "methanol",
+   "rk4",
+   0.2
+  ]
+ ],
+ "jax": "0.11.2",
+ "pyomo": "6.10.1",
+ "scipy": "1.18.1",
+ "python": "3.13.9",
+ "machine": "arm64",
+ "cpu": "Apple M5",
+ "baron": "GAMS 52 BARON 25.12.10 (community license)",
+ "couenne": "0.5.8",
+ "jaxglobal_cache": "JAXGLOBAL_CACHE=0 for jaxglobal runs"
+}

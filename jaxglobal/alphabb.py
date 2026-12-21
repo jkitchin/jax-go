@@ -329,9 +329,35 @@ def make_alphabb(fn, eigen=True, safe=False, interpret="auto"):
             cc = cc + sg(fhi - fx) + sg(pad * (jnp.abs(fx) + sb))
             ecv = ecv + sg(flo - fx) - sg(pad * (jnp.abs(fx) + se))
             ecc = ecc + sg(fhi - fx) + sg(pad * (jnp.abs(fx) + sc))
+            if _implicit(x):
+                # the gradient of fx comes from an approximate root and a float linear solve: a cut
+                # cv(x) + g.(z - x) with an inexact g is valid after lowering the constant by
+                # sum_j delta_j max(x_j - lo_j, hi_j - x_j), delta >= |g - grad f(x)| (implicit.py)
+                gm = sg(_gradient_margin(x, lo, hi))
+                cv, ecv, cc, ecc = cv - gm, ecv - gm, cc + gm, ecc + gm
         cv = cvmax(jnp.where(jnp.isnan(cv), -jnp.inf, cv), jnp.where(jnp.isnan(ecv), -jnp.inf, ecv))
         cc = ccmin(jnp.where(jnp.isnan(cc), jnp.inf, cc), jnp.where(jnp.isnan(ecc), jnp.inf, ecc))
         return cv, cc
+
+    def _implicit(x):
+        from .implicit import uses_implicit
+
+        return uses_implicit(smoothness(x)[0])
+
+    def _gradient_margin(x, lo, hi):
+        """Per output: ``sum_j delta_j d_j`` with ``delta`` the distance from the float Jacobian at ``x`` to
+        the ends of its outward-rounded interval enclosure on the point box (plus ``SAFE_K`` ulps for the
+        difference between that float Jacobian and the reverse-mode one a bounder uses) and
+        ``d_j = max(x_j - lo_j, hi_j - x_j)``."""
+        jac = jax.jacfwd(flat)
+        closed = jax.make_jaxpr(jac)(x)
+        (G,) = eval_jaxpr_mc(closed.jaxpr, closed.consts, [MC(x, x, x, x)], SAFE_INTERVAL_CTX)
+        G = G if is_mc(G) else MC(G, G, G, G)
+        g = jac(x)
+        delta = jnp.maximum(jnp.abs(G.lo - g), jnp.abs(G.hi - g)) + SAFE_K * eps * (x.size + 2) * jnp.abs(g)
+        delta = jnp.where(jnp.isnan(delta), jnp.inf, delta)
+        d = jnp.maximum(x - lo, hi - x)
+        return jnp.sum(jnp.where(d > 0, delta * d, 0.0), axis=-1)
 
     def path(lo):
         """Which interval Hessian ``prepare`` uses on boxes like ``lo``: ``"interpret"``, ``"traced"`` or None."""

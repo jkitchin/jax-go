@@ -375,3 +375,13 @@ tests/test_pseudoboolean.py::test_search_side_constraint_not_shortcut
 tests/test_symmetry.py::test_minimize_det_with_symmetry
 tests/test_scan.py::test_minimize_fori
 tests/test_scan.py::test_interpreted_relaxer
+tests/test_implicit.py::test_minimize_cubic_reduced_and_simultaneous
+tests/test_implicit.py::test_minimize_coupled_with_reduced_constraint
+tests/test_implicit_ode.py::test_coupled_alphabb_built[True]
+tests/test_implicit_ode.py::test_coupled_enclosures_and_bounds[True]
+tests/test_implicit_ode.py::test_coupled_enclosures_and_bounds[False]
+tests/test_implicit_ode.py::test_coupled_against_reference
+tests/test_implicit_ode.py::test_coupled_alphabb_built[False]
+tests/test_implicit_ode.py::test_wide_box_no_bound
+tests/test_implicit_ode.py::test_certified_point_value
+tests/test_implicit_ode.py::test_decay_fit_minimize
