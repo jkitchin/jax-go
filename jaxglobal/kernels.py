@@ -31,7 +31,7 @@ from jax.interpreters import ad, batching, mlir
 from .crown import UNARY as CROWN_UNARY
 from .crown import _convex as crown_convex
 from .relax import NONNEG, RULES, concave_rule, convex_rule
-from .univariate import EXACT, SMOOTH_ELEMENTWISE
+from .univariate import ELEMENTWISE, EXACT, SMOOTH_ELEMENTWISE
 
 
 def _m12(d):
@@ -75,6 +75,7 @@ def _family(name, formulas, smooth):
     RULES[k2.name] = lambda ctx, eqn, x: convex_rule(fns[2], x, x.hi)
     NONNEG.update({k.name, k2.name})
     EXACT.add(k.name)  # its McCormick rule is the envelope of k(variable)
+    ELEMENTWISE.update({k.name, k1.name, k2.name})
     if smooth:  # k'' finite at d = 0: alphaBB applies, and CROWN's tangents are finite
         SMOOTH_ELEMENTWISE.update({k.name, k1.name, k2.name})
         CROWN_UNARY[k.name] = crown_convex(fns[0], fns[1])

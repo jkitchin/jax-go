@@ -52,6 +52,11 @@ EXACT = {"exp", "exp2", "expm1", "log", "log1p", "sqrt", "rsqrt", "cosh", "squar
 # smooth elementwise primitives this module knows how to differentiate twice
 SMOOTH_ELEMENTWISE = {"mul", "div", "integer_pow", "square", "one_minus_square", "pow", "exp", "exp2", "expm1",
                       "log", "log1p", "sqrt", "rsqrt", "cosh", "neg", "sub"} | set(AUTO_UNIVARIATE)  # fmt: skip
+# every primitive whose output element i depends on element i of each (broadcast) input only. A list, not
+# "has a rule in ``RULES``": a rule of a vector function (``gp_cov``) can have an output of the shape of its
+# input, and a dependency mask that misses a variable makes the univariate hulls cut off part of the box.
+# A primitive in neither this set nor ``MOVE`` is taken to depend on everything, which is always valid.
+ELEMENTWISE = SMOOTH_ELEMENTWISE | (NONSMOOTH - {"reduce_max", "reduce_min", "argmax", "argmin"})
 # primitives that are smooth for some parameters only: name -> predicate on ``eqn.params``
 SMOOTH_IF = {}
 
@@ -91,7 +96,7 @@ def _dep_masks(tape, n):
                 if outs is None:
                     with jax.ensure_compile_time_eval():
                         outs = [np.asarray(o) for o in _apply_masks(eqn, node, ins, var, tape)]
-            elif name in RULES:  # elementwise
+            elif name in ELEMENTWISE:
                 acc = np.zeros(out_shapes[0] + (n,))
                 for m, v in zip(ins, var):
                     if v:
