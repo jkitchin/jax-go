@@ -404,6 +404,43 @@ def test_root_on_state_boundary():
     assert bool(enclose_state(tight, jnp.array([1.05]), jnp.array([1.1]))[2])
 
 
+# ---------------------------------------------------------------------------
+# n = m: the output has the shape of x, but every y_i depends on every x_j
+# ---------------------------------------------------------------------------
+
+DIP = np.array([0.6, -0.6])  # off the box diagonal, where a univariate hull of y_i(x_i) samples
+
+
+def test_as_many_states_as_inputs_minimize():
+    F = lambda x, y: jnp.stack([y[0] + jnp.exp(-500 * jnp.sum((x - DIP) ** 2)), y[1] - y[0]])  # noqa: E731
+    blk = Implicit(F, [-2.0, -2.0], [2.0, 2.0], name="dip")
+    f = lambda x: blk(x)[0] + 0.1 * jnp.sum(x**2)  # noqa: E731
+    r = jaxglobal.minimize(f, -jnp.ones(2), jnp.ones(2), time_limit=120)
+    assert r.lower_bound <= float(f(jnp.asarray(DIP)))
+    assert r.status == "optimal"
+    np.testing.assert_allclose(r.x, DIP, atol=1e-2)
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_as_many_states_as_inputs_bounds_below_samples(safe):
+    """Strongly coupled random blocks y = tanh(B x) - 0.1 C y^3 with dense B and C, n = m = 2."""
+    rng = np.random.default_rng(0)
+    for k in range(3):
+        B, C, w = rng.normal(size=(2, 2)) * 2, rng.uniform(-1, 1, (2, 2)), rng.normal(size=2)
+        blk = Implicit(lambda x, y, B=B, C=C: y - jnp.tanh(B @ x) + 0.1 * C @ y**3, [-2.0] * 2, [2.0] * 2, name=f"dense{k}")
+        f = lambda x: w @ blk(x)  # noqa: B023, E731
+        bound = jax.jit(jaxglobal.make_bounder(f, univariate=True, alphabb=True, safe=safe))
+        value = jax.jit(jax.vmap(f))
+        n_finite = 0
+        for _ in range(10):
+            lo = rng.uniform(-1, 0.6, 2)
+            hi = lo + rng.uniform(0.05, 0.4, 2)
+            lb = float(bound(jnp.asarray(lo), jnp.asarray(hi))[0])
+            assert lb <= float(jnp.min(value(jnp.asarray(lo + (hi - lo) * rng.random((2000, 2)))))) + 1e-12
+            n_finite += np.isfinite(lb)
+        assert n_finite >= 5
+
+
 def test_newton_accepts_rounding_level_residuals():
     """For states of size 1e7 the rounding of F alone exceeds the absolute ``tol``; the root is still returned."""
     blk = Implicit(lambda x, y: 1.1 * y + 0.3 * x[0] * y - 1e7, [0.0], [1e7], tol=1e-12, name="large")

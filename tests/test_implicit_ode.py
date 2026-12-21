@@ -312,6 +312,30 @@ def test_decay_fit_minimize():
     assert abs(r.x[0] - 1.3) < 1e-4 and r.lower_bound <= r.fun <= 1e-10
 
 
+# ---------------------------------------------------------------------------
+# p = m: a row of Y has the shape of theta, but every state depends on every parameter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_as_many_states_as_parameters_bounds_below_samples(safe):
+    ode = BackwardEuler(lambda t, y, th: jnp.stack([-th[0] * y[0] + th[1] * y[1], th[0] * y[0] - 2 * th[1] * y[1] ** 2]),
+                        [1.0, 0.5], np.linspace(0, 1, 6), [-0.5, -0.5], [2.5, 2.5], name="square2")  # fmt: skip
+    rng = np.random.default_rng(0)
+    n_finite = 0
+    for w in ([1.0, 0.0], [0.0, 1.0], [1.0, -1.0], [-1.0, 0.5]):
+        f = lambda th: jnp.asarray(w) @ ode(th)[-1]  # noqa: B023, E731
+        bound = jax.jit(make_bounder(f, univariate=True, alphabb=True, safe=safe))
+        value = jax.jit(jax.vmap(f))
+        for _ in range(8):
+            lo = rng.uniform(0.2, 1.5, 2)
+            hi = lo + rng.uniform(0.05, 0.4, 2)
+            lb = float(bound(jnp.asarray(lo), jnp.asarray(hi))[0])
+            assert lb <= float(jnp.min(value(jnp.asarray(lo + (hi - lo) * rng.random((1000, 2)))))) + 1e-12
+            n_finite += np.isfinite(lb)
+    assert n_finite >= 16
+
+
 def test_large_states():
     """Decay from 1e5: the rounding of a step's residual is above the absolute ``tol = 1e-12``."""
     big = BackwardEuler(lambda t, y, th: -th[0] * y, [1e5], TIMES, [-1e4], [1.5e5], name="big")

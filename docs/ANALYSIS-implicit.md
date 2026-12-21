@@ -155,6 +155,12 @@ box (`tests/test_implicit.py::test_node_bounds_below_samples` runs a smaller ver
 finite on all 40 coupled boxes and on 32 of 40 cubic boxes (40 of 40 with `univariate`, whose curvature
 bounds are taken on narrow grid cells); the other cubic boxes are too wide to certify.
 
+When `n = m`, `y(x)` has the shape of `x`. The dependency masks of `univariate` first took such a block for
+an elementwise operation, and node bounds could then exceed the function (PR 99 review: `minimize` certified
+a wrong optimum). The masks now list the elementwise primitives; the tests `test_as_many_states_as_*` cover
+strongly coupled cases. The coupled row below was measured again after this fix (1 node before, 29 after,
+same optimum).
+
 **Reduced against simultaneous** (`benchmarks/results/implicit_ab.csv`, `implicit_ab_cold.csv`;
 `minimize` defaults, one process per row, Apple M5 CPU). `time` is the first solve in a new
 process with both caches off (`JAXGLOBAL_CACHE=0`); `warm` is a second solve in the same process.
@@ -163,7 +169,7 @@ process with both caches off (`JAXGLOBAL_CACHE=0`); `warm` is a second solve in 
 |---|---|---|---|---|
 | cubic (notebook 19) | 1 | 1 | 1 / 3.9 s / 0.08 s | 2 / 11 / 1.5 s / 0.03 s |
 | sqrt | 1 | 1 | 1 / 3.7 s / 0.08 s | 2 / 1 / 2.0 s / 0.01 s |
-| coupled (+ reduced constraint) | 2 | 2 | 1 / 8.5 s / 0.23 s | 4 / 7 / 2.2 s / 0.02 s |
+| coupled (+ reduced constraint) | 2 | 2 | 29 / 6.8 s / 0.25 s | 4 / 7 / 2.2 s / 0.02 s |
 | chain3 | 2 | 3 | 79 / 5.0 s / 0.15 s | 5 / 39 / 3.3 s / 0.27 s |
 | chain6 | 2 | 6 | 159 / 5.8 s / 0.19 s | 8 / 141 / 4.3 s / 0.71 s |
 | chain10 | 2 | 10 | 185 / 6.9 s / 0.30 s | 12 / 267 / 5.9 s / 2.75 s |
@@ -174,7 +180,7 @@ explicit form `y = sqrt(x)`; cubic matches an independent reference, `x = y + y^
 `f = mean((y^2 - 0.5)^2) + 0.1 x_1 x_2`, `X = [-1, 1]^2`, `Y = [-2, 2]^m`.
 
 What these numbers show, and no more: on these six small problems, both formulations reach the same
-certified optimum. The reduced form traces and compiles 1.2 to 4 times longer, because each kernel
+certified optimum. The reduced form traces and compiles 1.2 to 3.2 times longer, because each kernel
 contains the enclosure. On the chains it solves faster once compiled (1.8 to 9 times), and the gap
 grows with `m`. Warm time per node is 1.2 to 1.9 ms for the reduced form at every `m`, and 6.9, 5.0 and
 10.3 ms for the simultaneous form at `m = 3, 6, 10` (including the root's work, so a rough measure). Node counts go both ways: more nodes for the reduced form at `m = 3`,

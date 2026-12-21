@@ -385,3 +385,7 @@ tests/test_implicit_ode.py::test_coupled_alphabb_built[False]
 tests/test_implicit_ode.py::test_wide_box_no_bound
 tests/test_implicit_ode.py::test_certified_point_value
 tests/test_implicit_ode.py::test_decay_fit_minimize
+tests/test_implicit.py::test_as_many_states_as_inputs_bounds_below_samples[False]
+tests/test_implicit.py::test_as_many_states_as_inputs_bounds_below_samples[True]
+tests/test_implicit_ode.py::test_as_many_states_as_parameters_bounds_below_samples[False]
+tests/test_implicit_ode.py::test_as_many_states_as_parameters_bounds_below_samples[True]
