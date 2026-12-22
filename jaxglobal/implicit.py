@@ -210,7 +210,9 @@ def newton(block, x, y_start=None):
         return k + 1, jnp.clip(y - jnp.linalg.solve(J, F(x, y)), lo, hi)
 
     # a while_loop (not differentiated: the JVP rule is the implicit function theorem); compiled once
-    _, y = jax.lax.while_loop(lambda c: c[0] < block.newton_iters, step, (jnp.asarray(0), jnp.asarray(block.y0 if y_start is None else y_start, x.dtype)))
+    # the start is clipped to the box like every iterate: F need not be finite outside it
+    start = jnp.clip(jnp.asarray(block.y0 if y_start is None else y_start, x.dtype), lo, hi)
+    _, y = jax.lax.while_loop(lambda c: c[0] < block.newton_iters, step, (jnp.asarray(0), start))
     r = F(x, y)
     Jx, Jy = jax.jacfwd(F, (0, 1))(x, y)
     rounding = RESIDUAL_ULPS * EPS * (jnp.abs(Jx) @ jnp.abs(x) + jnp.abs(Jy) @ jnp.abs(y))

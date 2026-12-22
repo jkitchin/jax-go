@@ -382,3 +382,12 @@ def test_fbbt_keeps_every_defined_point(use):
     lost = empty[:, None] | np.any((X < L[:, None] - 1e-9) | (X > H[:, None] + 1e-9), axis=-1)
     assert good.sum() > 1000
     assert not np.any(good & lost)
+
+
+def test_right_hand_side_singular_at_y0():
+    """log(y) is -inf at y0 = 0, outside Y = [0.05, 2]: Newton starts from y0 clipped to Y, not at the singularity."""
+    ode = BackwardEuler(lambda t, y, th: -th[0] * jnp.log(y), [0.0], np.linspace(0, 1, 6), [0.05], [2.0], name="log0")
+    y = np.asarray(ode(jnp.array([1.0])))[:, 0]
+    assert np.all(np.isfinite(y))
+    prev = np.concatenate([[0.0], y[:-1]])
+    np.testing.assert_allclose(y - prev + 0.2 * np.log(y), 0, atol=1e-12)  # each y solves its step
