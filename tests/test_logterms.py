@@ -176,20 +176,24 @@ def test_valid_relaxations_and_cuts(name, safe):
 
 @pytest.mark.parametrize("name", ["gibbs", "forms"])
 def test_no_new_nans(name, monkeypatch):
-    """Boxes with a NaN component are a subset of those of the term-by-term relaxation (where the
-    product rule's 0 * inf on ``c log(v) * v`` gave NaN, the merged sum gives a bound)."""
+    """No NaN where the term-by-term relaxation has none, and a finite value of every component (lo, hi,
+    cv, cc) wherever it has one and on more boxes: the product rule on ``c log(v) * v`` meets 0 * inf at
+    v = 0 and gives NaN or an infinite bound (which of the two depends on ``mc_mul``), the merged sum a
+    bound."""
     fn, n = FNS[name]
     rng = np.random.default_rng(0)
     lo, hi = _boxes(rng, 60, n)
     P = _points(rng, lo, hi, 3)[:, 2]
-    nan = lambda m: np.any([np.isnan(np.asarray(c)) for c in m], axis=0)  # noqa: E731
-    new = [nan(jax.jit(jax.vmap(rf))(P, lo, hi)) for rf in _relaxers(fn, False)]
+    comps = lambda rf: np.array(jax.jit(jax.vmap(rf))(P, lo, hi))  # noqa: E731  (component, box)
+    new = [comps(rf) for rf in _relaxers(fn, False)]
     monkeypatch.setattr(
         LogTerms, "observe", lambda self, name, ins, invals, outvar, out, eqn: out
     )
-    old = [nan(jax.jit(jax.vmap(rf))(P, lo, hi)) for rf in _relaxers(fn, False)]
+    old = [comps(rf) for rf in _relaxers(fn, False)]
     for a, b in zip(new, old):
-        assert not np.any(a & ~b) and a.sum() < b.sum()
+        assert not np.any(np.isnan(a).any(axis=0) & ~np.isnan(b).any(axis=0))
+        fa, fb = np.isfinite(a), np.isfinite(b)
+        assert not np.any(fb & ~fa) and np.all(fa.sum(axis=1) > fb.sum(axis=1))
 
 
 def test_tighter_than_term_by_term(monkeypatch):
