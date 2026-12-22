@@ -7,6 +7,9 @@ state in the box ``Y`` (``Y_GASOIL`` / ``Y_METHANOL``). Formulations of this one
 
 * ``reduced``: ``theta`` only; the trajectory is ``jaxglobal.BackwardEuler`` (Newton point solve,
   interval state and sensitivity enclosures, ``implicit_ode.py``);
+* ``half``: ``reduced`` on the same grid with every step halved;
+* ``extrap``: ``theta`` only; the states are ``2 y_half - y_full`` (Richardson extrapolation of the two grids,
+  which cancels the leading error of backward Euler). A different discrete problem from ``reduced``;
 * ``sim``: ``(theta, y_1..y_N)`` with ``y_k in Y`` and the stacked BE residuals as ``eq``;
 * ``baron_sim`` / ``couenne_sim``: the ``sim`` model in Pyomo (same grid, bounds, objective);
 * ``rk4`` / ``rk4_noab`` / ``couenne_rk4``: the RK4 model of ``kinetics.PROBLEMS`` (a different discretization; a
@@ -24,6 +27,7 @@ point value.
     python benchmarks/ode_ab.py --all > benchmarks/results/ode_ab.csv
     python benchmarks/ode_ab.py --enclosure gasoil 0.1 > benchmarks/results/ode_enclosure.csv
     python benchmarks/ode_ab.py --refine benchmarks/results/ode_ab.csv > benchmarks/results/ode_refine.csv
+    python benchmarks/ode_ab.py --check benchmarks/results/ode_ab.csv > benchmarks/results/ode_bound_check.csv
 """
 
 from __future__ import annotations
@@ -56,7 +60,9 @@ PLAN = [  # (problem, mode, hmax) of --all
                                    "couenne_sim", "rk4", "rk4_noab", "couenne_rk4")],
     *[("gasoil", m, h) for h in (0.05, 0.025, 0.0125) for m in ("reduced", "couenne_sim")],
     *[("methanol", m, 0.2) for m in ("reduced", "couenne_sim", "rk4")],
+    ("gasoil", "half", 0.1), ("gasoil", "extrap", 0.1), ("gasoil", "extrap", 0.0125),
 ]  # fmt: skip
+REDUCED = ("reduced", "half", "extrap")  # formulations in theta only
 # BARON: the GAMS community license here refuses models of more than about 31-40 variables
 # (measured: 30 solves, 40 is refused); the BE gasoil model has 3 + 2N >= 43. One row records it.
 
@@ -95,11 +101,26 @@ def be_problem(name, hmax):
                 yhi=np.asarray(yhi, float), times=times, rows=rows, ode=ode, N=ode.N, m=ode.m, p=len(tlo))  # fmt: skip
 
 
-def reduced(P):
+def states(P, form="reduced"):
+    """``theta ->`` discrete states at the measurement times: ``reduced``, ``half`` or ``extrap``."""
+    from jaxglobal import BackwardEuler
+
+    full, rows = P["ode"], P["rows"]
+    if form == "reduced":
+        return lambda th: full(th)[rows]
+    t = P["times"]
+    halved = np.sort(np.concatenate([t, 0.5 * (t[:-1] + t[1:])]))
+    half = BackwardEuler(P["rhs"], P["y0"], halved, P["ylo"], P["yhi"], name=f"{P['name']}_half_h{P['hmax']:g}")
+    if form == "half":
+        return lambda th: half(th)[2 * rows + 1]
+    return lambda th: 2 * half(th)[2 * rows + 1] - full(th)[rows]
+
+
+def reduced(P, form="reduced"):
     import jax.numpy as jnp
 
-    ode, rows, Z = P["ode"], P["rows"], P["Z"][1:]
-    return lambda th: jnp.sum((ode(th)[rows] - Z) ** 2)
+    y, Z = states(P, form), P["Z"][1:]
+    return lambda th: jnp.sum((y(th) - Z) ** 2)
 
 
 def simultaneous(P):
@@ -169,13 +190,13 @@ def rk4_problem(name):
 
 
 # ---------------------------------------------------------------- one run
-def certify(P, theta):
-    """``(phi_be, cert_ub_be)`` of the BE objective at ``theta``: float64 value, point-box enclosure upper end."""
+def certify(P, theta, form="reduced"):
+    """``(phi_be, cert_ub_be)`` of the discrete objective at ``theta``: float64 value, point-box enclosure upper end."""
     import jax.numpy as jnp
 
     from jaxglobal.implicit import point_enclosure
 
-    phi = reduced(P)
+    phi = reduced(P, form)
     th = jnp.asarray(theta, jnp.float64)
     return float(phi(th)), float(point_enclosure(phi, th, safe=True)[1])
 
@@ -189,8 +210,8 @@ def run_jaxglobal(problem, mode, hmax, tl):
     base = mode.removesuffix("_noab").removesuffix("_safe")
     opts = dict(alphabb="_noab" not in mode, safe=mode.endswith("_safe"))
     P = be_problem(problem, hmax) if base != "rk4" else None
-    if base == "reduced":
-        args, kw, n_eq = (reduced(P), jnp.asarray(P["tlo"]), jnp.asarray(P["thi"])), {}, 0
+    if base in REDUCED:
+        args, kw, n_eq = (reduced(P, base), jnp.asarray(P["tlo"]), jnp.asarray(P["thi"])), {}, 0
     elif base == "sim":
         f, eq, lo, hi = simultaneous(P)
         args, kw, n_eq = (f, jnp.asarray(lo), jnp.asarray(hi)), dict(eq=eq), P["N"] * P["m"]
@@ -208,7 +229,7 @@ def run_jaxglobal(problem, mode, hmax, tl):
             break
     p = len(args[1]) if base != "sim" else P["p"]
     theta = np.asarray(r.x)[:p]
-    phi_be, cert = certify(P, theta) if P is not None and np.all(np.isfinite(theta)) else (np.nan, np.nan)
+    phi_be, cert = certify(P, theta, base if base in REDUCED else "reduced") if P is not None and np.all(np.isfinite(theta)) else (np.nan, np.nan)
     return dict(problem=problem, formulation=base, solver="jaxglobal", alphabb=opts["alphabb"], safe=opts["safe"],
                 hmax=hmax if P else rk4_problem(problem).name, N=P["N"] if P else "", n_var=len(args[1]), n_eq=n_eq,
                 status=r.status, fun=float(r.fun), lower_bound=float(r.lower_bound), gap=float(r.gap), nodes=r.nodes,
@@ -355,17 +376,52 @@ def refine_table(csv_path):
         Yc = traj(r["problem"], th)
         Z = ode_np(r["problem"])[2]
         dev = ""
-        if r["formulation"] in ("reduced", "sim"):
+        if r["formulation"] in (*REDUCED, "sim"):
             P = be_problem(r["problem"], float(r["hmax"]))
             import jax.numpy as jnp
 
-            Yd = np.asarray(P["ode"](jnp.asarray(th)))[P["rows"]]
+            Yd = np.asarray(states(P, r["formulation"] if r["formulation"] in REDUCED else "reduced")(jnp.asarray(th)))
             dev = float(np.max(np.abs(Yd - Yc[1:])))
         out.append(dict(problem=r["problem"], source=f"{r['solver']} {r['formulation']} ab={r['alphabb']} safe={r['safe']}",
                         hmax=r["hmax"], theta=r["theta"], fun_discrete=r["fun"],
                         sse_continuous=float(np.sum((Yc[1:] - Z[1:]) ** 2)), max_state_dev=dev,
                         dist_to_continuous=float(np.max(np.abs(th - best[r["problem"]][1])))))  # fmt: skip
     return out
+
+
+def bound_check(csv_path, n=20000, seed=0):
+    """Every lower bound against sampled values of its objective (a regression check, not a certificate).
+
+    Samples: ``n`` uniform ``theta``, and points around every ``theta`` returned for the same objective at
+    relative distances 1e-8 to 1e-1. A trajectory in ``Y`` is a feasible point of ``sim``, so ``sim``
+    rows use the reduced objective. ``tol`` covers the digits that the external solvers print."""
+    import jax
+    import jax.numpy as jnp
+
+    tol = 1e-8
+    rows = [r for r in csv.DictReader(open(csv_path)) if r["lower_bound"] not in ("", "nan")]
+    key = lambda r: (r["problem"], "reduced" if r["formulation"] == "sim" else r["formulation"], r["hmax"])  # noqa: E731
+    best = {}
+    for k in dict.fromkeys(map(key, rows)):
+        problem, form, hmax = k
+        if form == "rk4":
+            q = rk4_problem(problem)
+            f, lo, hi = q.f, np.asarray(q.lo, float), np.asarray(q.hi, float)
+        else:
+            P = be_problem(problem, float(hmax))
+            f, lo, hi = reduced(P, form), P["tlo"], P["thi"]
+        rng = np.random.default_rng(seed)
+        X = [rng.uniform(lo, hi, (n, lo.size))]
+        for th in {r["theta"] for r in rows if key(r) == k and r["theta"].strip()}:
+            c = np.array([float(v) for v in th.split()])
+            X += [c[None], c + (hi - lo) * rng.normal(size=(n // 4, lo.size)) * 10.0 ** rng.uniform(-8, -1, (n // 4, 1))]
+        X = np.clip(np.concatenate(X), lo, hi)
+        g = jax.jit(jax.vmap(f))
+        v = np.concatenate([np.asarray(g(jnp.asarray(x))) for x in np.array_split(X, 20)])
+        best[k] = float(np.nanmin(v)), int(np.isfinite(v).sum())
+    return [dict(problem=r["problem"], formulation=r["formulation"], solver=r["solver"], alphabb=r["alphabb"], safe=r["safe"],
+                 hmax=r["hmax"], lower_bound=r["lower_bound"], min_sampled=best[key(r)][0], n_defined=best[key(r)][1],
+                 ok=float(r["lower_bound"]) <= best[key(r)][0] + tol) for r in rows]  # fmt: skip
 
 
 # ---------------------------------------------------------------- driver
@@ -399,6 +455,7 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--enclosure", nargs=2, metavar=("PROBLEM", "HMAX"))
     ap.add_argument("--refine", metavar="CSV")
+    ap.add_argument("--check", metavar="CSV")
     ap.add_argument("--config", action="store_true")
     a = ap.parse_args()
     if a.config:
@@ -410,8 +467,8 @@ def main():
         w.writeheader()
         w.writerows(rows)
         return
-    if a.refine:
-        rows = refine_table(a.refine)
+    if a.refine or a.check:
+        rows = refine_table(a.refine) if a.refine else bound_check(a.check)
         w = csv.DictWriter(sys.stdout, list(rows[0]))
         w.writeheader()
         w.writerows(rows)

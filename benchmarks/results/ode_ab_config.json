@@ -120,6 +120,21 @@
    "methanol",
    "rk4",
    0.2
+  ],
+  [
+   "gasoil",
+   "half",
+   0.1
+  ],
+  [
+   "gasoil",
+   "extrap",
+   0.1
+  ],
+  [
+   "gasoil",
+   "extrap",
+   0.0125
   ]
  ],
  "jax": "0.11.2",

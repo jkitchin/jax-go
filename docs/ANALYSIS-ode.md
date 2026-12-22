@@ -162,6 +162,27 @@ difference is at `tau = 0.05`. On `[0, 0.25]` the measurements are 0.025 apart, 
 estimate moves only at `hmax = 0.0125`. The first-order BE error is the limiting factor, not the
 global search.
 
+**Extrapolation from two step sizes** (suggested in the review of PR 99). `extrap` fits
+`2 y_half - y_full`, where `y_half` uses the same grid with every step halved. This cancels the leading
+BE error and needs no new enclosure: the objective contains two `BackwardEuler` blocks. `half` is plain BE on
+the halved grid, to separate the effect of the smaller steps.
+
+| form | hmax | `theta*` | continuous SSE | distance to `theta_c` | nodes / first / warm |
+|---|---|---|---|---|---|
+| BE | 0.1 | (15.598, 9.310, 0) | 0.0364 | 3.75 | 487 / 9.45 s / 2.85 s |
+| BE, halved steps | 0.1 | (13.971, 9.127, 0.128) | 0.0140 | 2.12 | 705 / 13.7 s / 6.28 s |
+| extrapolated | 0.1 | (12.135, 8.510, 0.834) | 0.00537 | 0.29 | 3,225 / 22.6 s / 11.0 s |
+| BE | 0.0125 | (13.883, 9.057, 0.172) | 0.0134 | 2.04 | 667 / 17.9 s / 11.0 s |
+| extrapolated | 0.0125 | (11.928, 8.389, 0.956) | 0.00525 | 0.08 | 3,467 / 56.9 s / 43.4 s |
+
+All rows are `optimal`. At `hmax = 0.1` the extrapolated estimate is closer to `theta_c` than BE on the finest
+grid, at about 5 times the nodes. The certificate is for the extrapolated discrete problem, not for the ODE, and
+`2 y_half - y_full` is not restricted to `Y` (each trajectory is). One problem and two grids; methanol was not run.
+
+**Bounds against samples** (`ode_bound_check.csv`, `ode_ab.py --check`). Every lower bound in `ode_ab.csv` is below
+the smallest of at least 20,000 sampled values of its objective, including points around the returned optima
+(tolerance 1e-8, for the digits that Couenne prints). This is a regression check, not a certificate.
+
 **Enclosure certification, gasoil `hmax = 0.1`** (`ode_enclosure.csv`). On the uniform subdivision
 of `Theta = [0, 20]^3` into `k^3` boxes, the share of boxes certified on all 20 steps is 0 (`k = 1, 2`),
 28 % (`k = 4`) and 79 % (`k = 8`). Every failure is in the state enclosure, never in `[S]` or `[T]`,
@@ -203,8 +224,8 @@ on the unrolled RK4 model, not in the code of this note.
 ## Limitations
 
 * **Discretization error.** The certified optimum is that of the BE problem. On gasoil, the BE
-  estimate at `hmax = 0.0125` is still 2.04 away from the continuous-time estimate. Higher-order
-  implicit schemes, or an enclosure of the truncation error, are not implemented.
+  estimate at `hmax = 0.0125` is still 2.04 away from the continuous-time estimate. Extrapolation
+  reduces this to 0.08 (above). Higher-order implicit schemes, or an enclosure of the truncation error, are not implemented.
 * **One state box for all steps.** `Y` must contain the root of every step and be narrow enough
   for the first sweep to contract. Methanol fails for this reason. Per-step state boxes, or test
   boxes built around the Newton root of each step, would be needed.
@@ -227,6 +248,6 @@ on the unrolled RK4 model, not in the code of this note.
 - `jaxglobal/implicit.py`: `newton(..., y_start=None)`; `IMPLICIT_PRIMITIVES` is a set that
   `implicit_ode.py` extends.
 - `jaxglobal/__init__.py`: exports `BackwardEuler`.
-- `tests/test_implicit_ode.py` (new, 17 tests); `tests/slow_tests.txt`: 8 entries.
+- `tests/test_implicit_ode.py` (new); `tests/slow_tests.txt`.
 - `benchmarks/ode_ab.py` (new); `benchmarks/results/ode_ab.csv`, `ode_ab_config.json`,
   `ode_enclosure.csv`, `ode_refine.csv`, `ode_rk4_compile.txt`, `ode_methanol_probe.txt` (new).
