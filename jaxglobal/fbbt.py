@@ -959,7 +959,7 @@ def value_live(tape):
 def implicit_used(tape):
     """Whether the function is undefined (NaN) wherever a value it uses of an implicit block is: no
     path from a block to a comparison or a ``jnp.where``, which can be defined where the block is not."""
-    used = {s for node in tape.nodes if node.eqn.primitive.name == "implicit_solve" for s in node.outs}
+    used = {s for node in tape.nodes if node.eqn.primitive.name in ("implicit_solve", "implicit_ode") for s in node.outs}
     if not used:
         return False
     for node in tape.nodes:

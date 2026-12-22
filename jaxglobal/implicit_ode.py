@@ -262,6 +262,27 @@ def enclose_trajectory(ode, tlo, thi, order=2, safe=False):
     return res[4], res[5]
 
 
+def enclose_defined_states(ode, tlo, thi, safe=False):
+    """``(lo, hi)`` (N, m): bounds on the states of every ``theta`` in ``[tlo, thi]`` that has them; no certificate.
+
+    Each step's box holds every root in the state box for inputs in the previous one
+    (``implicit._enclose_state``). From the first step proved to have no root on, the trajectory exists for
+    no ``theta`` and the intervals are empty (``lo > hi``). For FBBT only (``implicit._solve_rule``).
+    """
+    ode._bind_p(jnp.shape(tlo)[-1])
+
+    def step(c, th):
+        ylo, yhi, none = c
+        lo, hi, _, no_root = imp._enclose_state(
+            ode.step, jnp.concatenate([tlo, ylo, th]), jnp.concatenate([thi, yhi, th]), safe)  # fmt: skip
+        none = none | no_root
+        return (lo, hi, none), (jnp.where(none, 1.0, lo), jnp.where(none, -1.0, hi))
+
+    y0 = jnp.asarray(ode.y0, tlo.dtype)
+    t_h = jnp.stack([jnp.asarray(ode.times[1:]), jnp.asarray(np.diff(ode.times))], axis=1)
+    return jax.lax.scan(step, (y0, y0, jnp.asarray(False)), t_h)[1]
+
+
 # ---------------------------------------------------------------------------
 # The primitive
 # ---------------------------------------------------------------------------
@@ -305,7 +326,10 @@ def _rule(ctx, eqn, th):
     lead = th.lo.shape[:-1]
     tl = jnp.reshape(th.lo, (-1, ode.p))
     tu = jnp.reshape(th.hi, (-1, ode.p))
-    enc = jax.vmap(lambda a, b: enclose_trajectory(ode, a, b, order, ctx.safe)[0])(tl, tu)
+    if ctx.where_defined and order == 0:
+        enc = [jax.vmap(lambda a, b: enclose_defined_states(ode, a, b, ctx.safe))(tl, tu)]
+    else:
+        enc = jax.vmap(lambda a, b: enclose_trajectory(ode, a, b, order, ctx.safe)[0])(tl, tu)
     out = []
     for k, (lo, hi) in enumerate(enc):  # McCormick mode: the enclosures as constant relaxations
         lo, hi = jnp.reshape(lo, _shape(ode, k, lead)), jnp.reshape(hi, _shape(ode, k, lead))

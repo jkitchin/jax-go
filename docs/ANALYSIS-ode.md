@@ -60,6 +60,13 @@ A step that is not certified, and every later step, returns `(-inf, inf)` with a
 infeasible. The input box of step `k` treats `[y_k]` as independent of `theta` (wrapping): valid,
 but wider than the range.
 
+FBBT needs bounds only for `theta` whose trajectory exists, so it does not need the certificate: it chains the
+state boxes of `implicit.enclose_state` (each holds every root in `Y`), and from the first step proved to have no
+root in `Y` on, the states are empty and the `theta` box is cut (`enclose_defined_states`; the conditions are in
+docs/ANALYSIS-implicit.md). This matters when trajectories leave `Y` for part of `Theta`: on a logistic fit with 2
+parameters and 8 steps (`tests/test_implicit_ode.py`), `minimize` closes in 753 nodes instead of running to its time
+limit. The gasoil node counts change by at most 6, and methanol still has no bound after 60 s.
+
 **alphaBB.** The interval Hessian of `Phi` is traced through the order-2 enclosure
 (`alphabb.make_alphabb`, path `"traced"`). Its size does not depend on `N`: 2,827 interval
 operations plain and 7,961 with `safe` for gasoil at `N = 20` and at `N = 76`. With `safe`,

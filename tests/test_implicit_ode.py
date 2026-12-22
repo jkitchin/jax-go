@@ -342,3 +342,43 @@ def test_large_states():
     ths = jnp.linspace(0.1, 3.0, 300)
     ref = jnp.stack([1e5 * decay_exact(float(t))[0] for t in ths])
     np.testing.assert_allclose(jax.jit(jax.vmap(big))(ths[:, None])[:, :, 0], ref, rtol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Parameters for which the trajectory leaves the state box (NaN from that step on): FBBT cuts them
+# ---------------------------------------------------------------------------
+
+LOGISTIC = BackwardEuler(lambda t, y, th: th[0] * y - th[1] * y**2, [1.0], np.linspace(0, 1, 9), [0.0], [1.5], name="logistic")
+
+
+def test_fit_closes_when_trajectories_leave_the_state_box():
+    z = jnp.array([1.1, 1.0, 1.2, 1.15, 1.3, 1.2, 1.35, 1.3])
+    f = lambda th: jnp.sum((LOGISTIC(th)[:, 0] - z) ** 2)  # noqa: E731
+    lo, hi = jnp.array([0.0, 0.0]), jnp.array([4.0, 1.0])
+    r = minimize(f, lo, hi, max_iter=300, time_limit=60)
+    g = jnp.stack(jnp.meshgrid(jnp.linspace(0, 4, 201), jnp.linspace(0, 1, 101)), -1).reshape(-1, 2)
+    v = np.asarray(jax.vmap(f)(g))
+    assert np.isnan(v).mean() > 0.3  # a large part of the box has no trajectory in the state box
+    assert r.status == "optimal" and r.lower_bound <= np.nanmin(v)
+
+
+@pytest.mark.parametrize("use", ["all_steps", "first_step", "late_in_comparison", "late_in_where"])
+def test_fbbt_keeps_every_defined_point(use):
+    """A step can fail while earlier ones exist: f may be defined there, and no such theta with f <= cutoff is cut."""
+    from jaxglobal.fbbt import make_fbbt
+
+    f = {"all_steps": lambda x: jnp.sum((LOGISTIC(x) - 1.2) ** 2),
+         "first_step": lambda x: LOGISTIC(x)[0, 0] * x[1] - x[0],
+         "late_in_comparison": lambda x: LOGISTIC(x)[0, 0] + jnp.where(LOGISTIC(x)[-1, 0] > -0.1, 3.0, 0.0) - x[0],
+         "late_in_where": lambda x: LOGISTIC(x)[0, 0] + jnp.where(x[0] > 1.5, x[1], LOGISTIC(x)[-1, 0])}[use]  # fmt: skip
+    rng = np.random.default_rng(0)
+    lo = np.stack([rng.uniform(-2, 3, 250), rng.uniform(0, 2, 250)], 1)
+    hi = lo + 10.0 ** rng.uniform(-2.5, 0.4, (250, 2))
+    X = lo[:, None] + (hi - lo)[:, None] * rng.random((250, 100, 2))
+    v = np.asarray(jax.jit(jax.vmap(jax.vmap(f)))(jnp.asarray(X)))
+    cut = np.where(rng.random(250) < 0.4, np.inf, rng.normal(size=250))
+    L, H, empty = map(np.asarray, jax.jit(jax.vmap(make_fbbt(f)))(jnp.asarray(lo), jnp.asarray(hi), jnp.asarray(cut)))
+    good = np.isfinite(v) & (v <= cut[:, None])
+    lost = empty[:, None] | np.any((X < L[:, None] - 1e-9) | (X > H[:, None] + 1e-9), axis=-1)
+    assert good.sum() > 1000
+    assert not np.any(good & lost)
