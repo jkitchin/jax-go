@@ -97,7 +97,13 @@ No change to `bnb.py`. Each part of `minimize` sees the primitive through `RULES
 * univariate grid hulls (`univariate=True`, `n = 1`): the curvature bound per grid cell comes from the
   same rules, and the cells are narrow enough to be certified;
 * FBBT: forward sweep through the rule; there is no backward rule, so FBBT does not tighten `x`
-  from bounds on `y`;
+  from bounds on `y`.
+  FBBT needs bounds only at points where the function is defined, so it also uses uncertified boxes: the
+  state box that `enclose_state` returns holds every root in `Y` even without a certificate, and an interval
+  Newton step that does not meet it proves that `Y` has no root (Stuber's thesis, MIT 2013, Theorem 3.3.7), which
+  cuts the box. Both are used only if no value of the block reaches a comparison or a `jnp.where`
+  (`fbbt.implicit_used`), where the function can be defined although the block is not. The relaxations and alphaBB still get
+  `(-inf, inf)` without a certificate, because slopes and curvature need `y(x)` on the whole box;
 * upper bounds: point evaluations at an approximate root (NaN where the solve fails), verified after
   the search like any other function (`Result.verified` re-evaluates `f` with the point solver).
 
@@ -193,8 +199,9 @@ structure (`F_y` close to `I`).
   certified (tested: `y^2 = x` with `Y = [-2, 2]`). Covering several branches is not implemented.
 * Boxes whose roots reach or nearly reach the boundary of `Y` are not certified, because `E` is
   clipped to `Y`. For `y^2 = x` with `Y = [1, 2]`, the boxes `[1, 1.1]` and `[1 + 1e-9, 1.1]` fail and
-  `[1.05, 1.1]` passes. With `Y = [0.9, 2]`, all three pass. Branch-and-bound cannot close a gap at such
-  a boundary, so `Y` needs slack around the branch.
+  `[1.05, 1.1]` passes. With `Y = [0.9, 2]`, all three pass. FBBT cuts such boxes when their objective is
+  above the incumbent, but the gap does not close if the optimum itself is at such a boundary: give `Y` slack
+  around the branch and state the limit on `y` as a constraint.
 * `F` must not close over traced values, and `x` must be a 1-D array (`n` is fixed per block).
 * Dense `m x m` interval linear algebra in every rule; the Hessian jaxpr evaluates the enclosure once
   per `implicit_solve` equation and one verified solve per `implicit_linsolve` equation (3 in the

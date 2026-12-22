@@ -71,6 +71,7 @@ class Ctx(NamedTuple):
     interval_only: bool = False
     multivariate: bool = False  # Tsoukalas-Mitsos products (tighter, slower to compile)
     safe: bool = False  # widen every rule's result outward by a few ulps (see ``widen``)
+    where_defined: bool = False  # FBBT: the result need hold only at points where the function is defined
 
 
 def is_mc(v):

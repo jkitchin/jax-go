@@ -466,3 +466,89 @@ def test_linsolve_point_matrices_not_lost_to_rounding(m):
     X = np.linalg.solve(A, B)
     np.testing.assert_allclose(lo, X, rtol=1e-9, atol=1e-9)
     np.testing.assert_allclose(hi, X, rtol=1e-9, atol=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Boxes where the block has no root in Y (y is NaN there): FBBT cuts them
+# ---------------------------------------------------------------------------
+
+PART = Implicit(lambda x, y: y**2 - x, [1.0], [2.0], name="partial")  # a root in Y only for x in [1, 4]
+
+
+def test_partly_undefined_objective_closes():
+    f = lambda x: (PART(x)[0] - 1.7) ** 2 + 0.1 * jnp.sin(5 * x[0])  # noqa: E731
+    r = jaxglobal.minimize(f, jnp.array([0.0]), jnp.array([3.9]), max_iter=200, time_limit=60)
+    x = np.linspace(1, 3.9, 200001)
+    ref = np.min((np.sqrt(x) - 1.7) ** 2 + 0.1 * np.sin(5 * x))  # closed form, no implicit solve
+    assert r.status == "optimal" and abs(r.fun - ref) < 1e-6 and r.lower_bound <= ref + 1e-9
+
+
+def test_no_root_anywhere_is_infeasible():
+    r = jaxglobal.minimize(lambda x: PART(x)[0], jnp.array([0.0]), jnp.array([0.9]), max_iter=50, time_limit=60)
+    assert r.status == "infeasible"
+
+
+def test_optimum_on_the_edge_of_y_closes_with_slack():
+    blk = Implicit(lambda x, y: y**2 - x, [0.9], [2.1], name="slack")
+    r = jaxglobal.minimize(lambda x: blk(x)[0] + 0.1 * x[0], jnp.array([0.0]), jnp.array([3.9]),
+                           ineq=lambda x: jnp.array([1 - blk(x)[0]]), max_iter=200, time_limit=60)  # fmt: skip
+    assert r.status == "optimal" and abs(r.fun - 1.1) < 1e-5
+
+
+@pytest.mark.parametrize("safe", [False, True])
+@pytest.mark.parametrize("m", [1, 2])
+def test_known_roots_are_never_excluded(m, safe):
+    """F = h(y) - x with h not injective: x = h(y) makes any y a root. Boxes with that x at a corner, on an
+    edge or inside, and y often on the boundary of Y: the root is in the box and ``none`` is False."""
+    from jaxglobal.implicit import _enclose_state
+
+    rng = np.random.default_rng(m)
+    n_failed = 0
+    for k in range(4):
+        B, D = np.eye(m) + 0.4 * rng.normal(size=(m, m)), 0.3 * rng.normal(size=(m, m))
+        c = rng.normal(size=m) * 2
+        h = lambda y, B=B, D=D, c=c: B @ y + c * jnp.sin(2 * y) + D @ y**2  # noqa: E731
+        blk = Implicit(lambda x, y, h=h: h(y) - x, -np.ones(m), np.ones(m), name=f"known{k}")
+        u = rng.random((2000, m))
+        y = np.where(u < 0.15, -1, np.where(u > 0.85, 1, rng.uniform(-1, 1, (2000, m))))
+        x = np.asarray(jax.vmap(h)(jnp.asarray(y)))
+        w, t = 10.0 ** rng.uniform(-9, 0.3, (2000, 1)) * rng.random((2000, m)), rng.choice([0.0, 0.5, 1.0], (2000, m))
+        lo, hi = np.minimum(x - t * w, x), np.maximum(x + (1 - t) * w, x)
+        a, b, ok, none = jax.vmap(lambda p, q: _enclose_state(blk, p, q, safe))(jnp.asarray(lo), jnp.asarray(hi))
+        assert not np.any(none) and np.all(a <= y + 1e-9) and np.all(y - 1e-9 <= b)
+        n_failed += int(np.sum(~np.asarray(ok)))
+    assert n_failed > 100  # the uncertified boxes are the ones this is about
+
+
+def test_block_used_only_in_a_comparison_keeps_the_box():
+    """``y > 1.5`` is False where y is NaN, so f is defined there: bounds valid only at roots are not used."""
+    blk = Implicit(lambda x, y: y**2 - x, [1.6], [2.0], name="compared")
+    f = lambda x: jnp.where(blk(x)[0] > 1.5, 2.0, 0.0) + (x[0] - 0.77) ** 2  # noqa: E731
+    from jaxglobal.fbbt import make_fbbt
+
+    lo, hi, empty = make_fbbt(f)(jnp.array([0.2]), jnp.array([3.9]), 0.5)
+    assert not bool(empty) and lo[0] <= 0.77 <= hi[0]
+    assert float(jaxglobal.make_bounder(f)(jnp.array([0.2]), jnp.array([3.9]))[0]) <= 0.0
+
+
+def test_batched_block_with_one_row_only_in_a_comparison_keeps_the_box():
+    """Rows of a batched block fail separately: row 0 always exists here, row 1 only for x >= 1 and only in ``>``."""
+    from jaxglobal.fbbt import make_fbbt
+
+    def f(x):
+        y = jax.vmap(PART)(jnp.stack([2 + 0 * x, x]))[:, 0]
+        return y[0] + jnp.where(y[1] > 0.9, 3.0, 0.0)
+
+    assert float(f(jnp.array([0.5]))) < 2  # defined where row 1 has no root
+    lo, hi, empty = make_fbbt(f)(jnp.array([0.1]), jnp.array([0.9]), 2.0)
+    assert not bool(empty) and lo[0] <= 0.5 <= hi[0]
+    lo, hi, empty = make_fbbt(f)(jnp.array([0.1]), jnp.array([3.9]), 2.0)
+    assert not bool(empty) and lo[0] <= 0.5 <= hi[0]
+
+
+def test_slope_sign_does_not_move_a_variable_out_of_the_domain():
+    """y' > 0 wherever y exists, but not on all of [0, inf): x must not be fixed at 0, where y is NaN."""
+    from jaxglobal.domain import objective_only_bounds
+
+    lo, hi = objective_only_bounds(lambda x: PART(x)[0], None, None, np.array([0.0]), np.array([np.inf]))
+    assert lo[0] == 0 and hi[0] == np.inf

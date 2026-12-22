@@ -90,6 +90,7 @@ EPS = float(jnp.finfo(jnp.float64).eps)
 NEWTON_ITERS = 30  # projected Newton steps of the point solve
 KRAWCZYK_ITERS = 8  # tightening steps of the state enclosure
 RESIDUAL_ULPS = 64  # a point residual this many ulps of its terms is rounding, not a failed solve
+NO_ROOT_TOL = 1e-9  # relative margin before an empty intersection proves that ``Y`` has no root (as FBBT's)
 LINSOLVE_ITERS = 4  # tightening steps of the linear-system enclosure
 INFLATE, INFLATE_ABS = 0.1, 1e-12  # epsilon-inflation of the Krawczyk test box (relative to its width, absolute)
 
@@ -289,13 +290,20 @@ def _ival(jaxpr_closed, args, ctx):
 
 
 def enclose_state(block, xlo, xhi, safe=False):
-    """``(y_lo, y_hi, ok)``: an enclosure of ``y(x)`` for every ``x`` in ``[xlo, xhi]`` (one box, (n,)).
+    """``(y_lo, y_hi, ok)`` of ``_enclose_state``."""
+    return _enclose_state(block, xlo, xhi, safe)[:3]
+
+
+def _enclose_state(block, xlo, xhi, safe=False):
+    """``(y_lo, y_hi, ok, none)``: an enclosure of ``y(x)`` for every ``x`` in ``[xlo, xhi]`` (one box, (n,)).
 
     ``ok`` is True when existence of a unique root in ``Y`` and nonsingularity
     of ``F_y`` on the returned box are established (Krawczyk inclusion and
     contraction ``q < 1``, see the module docstring). When ``ok`` is False the
     returned box is the last intersection, which still contains every root in
-    ``Y`` that exists, but nothing is certified; callers treat it as no bound.
+    ``Y`` that exists, but nothing is certified: only FBBT uses it (``_solve_rule``).
+    ``none`` is True when ``Y`` is proved to hold no root for any ``x`` in the box: an interval
+    Newton step does not meet the current box (Stuber's thesis, MIT 2013, Theorem 3.3.7).
     """
     block._bind_n(jnp.shape(xlo)[-1])
     cF, cFy = block._jaxprs
@@ -313,7 +321,7 @@ def enclose_state(block, xlo, xhi, safe=False):
     def step(carry):
         # (a while_loop: XLA compiles the body once; unrolled, the steps multiply the compile cost of
         # every kernel that bounds the block, e.g. alphaBB's traced interval Hessian, see ``alphabb.hessian_size``)
-        k, Ylo, Yhi, ok = carry
+        k, Ylo, Yhi, ok, none = carry
         # data on the inflated P = (Y_k + [-w, w]) \cap Y, which contains Y_k: [F](X, y_c) with y_c
         # in Y_k, [F_y](X, P), b = R [F], M = R [F_y]
         yc = jnp.clip(yn, Ylo, Yhi)
@@ -339,6 +347,8 @@ def enclose_state(block, xlo, xhi, safe=False):
             qlo, qhi = _pad(jnp.min(qs), jnp.max(qs), jnp.max(jnp.abs(qs)), safe, 1)
             new_lo, new_hi = _pad(yc[i] - qhi, yc[i] - qlo, jnp.abs(yc[i]) + jnp.abs(qlo) + jnp.abs(qhi), safe, 1)
             lo_i, hi_i = jnp.maximum(Glo[i], new_lo), jnp.minimum(Ghi[i], new_hi)
+            margin = NO_ROOT_TOL * (1 + jnp.maximum(jnp.abs(lo_i), jnp.abs(hi_i)))
+            none = none | (nz & finite & (lo_i > hi_i + margin))
             use = nz & finite & (lo_i <= hi_i)  # an empty result (no root, or rounding of a point box) is not used
             Glo = Glo.at[i].set(jnp.where(use, lo_i, Glo[i]))
             Ghi = Ghi.at[i].set(jnp.where(use, hi_i, Ghi[i]))
@@ -359,11 +369,11 @@ def enclose_state(block, xlo, xhi, safe=False):
         keep = finite & jnp.all(Nlo <= Nhi)
         Ylo = jnp.where(keep, Nlo, jnp.where(finite, Glo, Ylo))
         Yhi = jnp.where(keep, Nhi, jnp.where(finite, Ghi, Yhi))
-        return k + 1, Ylo, Yhi, ok
+        return k + 1, Ylo, Yhi, ok, none
 
-    carry = (jnp.asarray(0), Ylo, Yhi, jnp.asarray(False))
-    _, Ylo, Yhi, ok = jax.lax.while_loop(lambda c: c[0] < block.krawczyk_iters, step, carry)
-    return Ylo, Yhi, ok
+    carry = (jnp.asarray(0), Ylo, Yhi, jnp.asarray(False), jnp.asarray(False))
+    _, Ylo, Yhi, ok, none = jax.lax.while_loop(lambda c: c[0] < block.krawczyk_iters, step, carry)
+    return Ylo, Yhi, ok, none
 
 
 def enclose_linsolve(Alo, Ahi, Blo, Bhi, safe=False, iters=LINSOLVE_ITERS):
@@ -510,7 +520,9 @@ def _solve_rule(ctx, eqn, x):
     lead = x.lo.shape[:-1]
     xlo = jnp.reshape(x.lo, (-1, block.n))
     xhi = jnp.reshape(x.hi, (-1, block.n))
-    lo, hi, ok = jax.vmap(lambda a, b: enclose_state(block, a, b, ctx.safe))(xlo, xhi)
+    lo, hi, ok, none = jax.vmap(lambda a, b: _enclose_state(block, a, b, ctx.safe))(xlo, xhi)
+    if ctx.where_defined:  # [lo, hi] holds every root in Y: no certificate needed; no root: an empty interval
+        lo, hi, ok = jnp.where(none[:, None], 1.0, lo), jnp.where(none[:, None], -1.0, hi), jnp.ones_like(ok)
     lo = jnp.where(ok[:, None], lo, -jnp.inf).reshape(lead + (block.m,))
     hi = jnp.where(ok[:, None], hi, jnp.inf).reshape(lead + (block.m,))
     return MC(lo, hi, lo, hi)  # McCormick mode: the enclosure as constant relaxations

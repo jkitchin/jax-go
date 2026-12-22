@@ -389,3 +389,6 @@ tests/test_implicit.py::test_as_many_states_as_inputs_bounds_below_samples[False
 tests/test_implicit.py::test_as_many_states_as_inputs_bounds_below_samples[True]
 tests/test_implicit_ode.py::test_as_many_states_as_parameters_bounds_below_samples[False]
 tests/test_implicit_ode.py::test_as_many_states_as_parameters_bounds_below_samples[True]
+tests/test_implicit.py::test_known_roots_are_never_excluded[1-True]
+tests/test_implicit.py::test_known_roots_are_never_excluded[2-False]
+tests/test_implicit.py::test_known_roots_are_never_excluded[2-True]
