@@ -64,7 +64,7 @@ from jax.interpreters import ad, batching, mlir
 
 from .kernels import KERNELS
 from .relax import MC, RULES, as_mc, eval_jaxpr_mc, tighten
-from .univariate import SMOOTH_IF
+from .univariate import ELEMENTWISE, SMOOTH_IF
 
 
 def _kvec(x, Z, lengthscale, sf2, kernel):
@@ -382,6 +382,7 @@ def _ei_rule(ctx, eqn, mu, sigma, fmin):
 
 
 RULES["expected_improvement"] = _ei_rule
+ELEMENTWISE.add("expected_improvement")  # in (mu, sigma, fmin), unlike the GP predictions of a vector x
 
 
 # ---------------------------------------------------------------------------
@@ -523,6 +524,7 @@ def _pi_rule(ctx, eqn, mu, sigma, t):
 
 
 RULES["probability_of_improvement"] = _pi_rule
+ELEMENTWISE.add("probability_of_improvement")
 
 
 # ---------------------------------------------------------------------------
