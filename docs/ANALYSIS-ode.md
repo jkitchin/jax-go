@@ -180,8 +180,9 @@ grid, at about 5 times the nodes. The certificate is for the extrapolated discre
 `2 y_half - y_full` is not restricted to `Y` (each trajectory is). One problem and two grids; methanol was not run.
 
 **Bounds against samples** (`ode_bound_check.csv`, `ode_ab.py --check`). Every lower bound in `ode_ab.csv` is below
-the smallest of at least 20,000 sampled values of its objective, including points around the returned optima
-(tolerance 1e-8, for the digits that Couenne prints). This is a regression check, not a certificate.
+the smallest of at least 20,000 sampled values of its objective, including points around the continuous-time
+estimate and around the returned optima (tolerance 1e-8, for the digits that Couenne prints). The RK4 row has no
+stored optimum, so only the first of these is used there. This is a regression check, not a certificate.
 
 **Enclosure certification, gasoil `hmax = 0.1`** (`ode_enclosure.csv`). On the uniform subdivision
 of `Theta = [0, 20]^3` into `k^3` boxes, the share of boxes certified on all 20 steps is 0 (`k = 1, 2`),

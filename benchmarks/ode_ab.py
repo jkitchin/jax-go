@@ -332,6 +332,8 @@ def enclosure_table(problem, hmax, samples=64, seed=0):
 
 # theta of the reduced BE optimum (benchmarks/results/ode_ab.csv), the centre of the enclosure table
 THETA_REF = {("gasoil", 0.1): (15.597883, 9.30987, 0.0)}
+# the continuous-time local estimates (benchmarks/results/ode_refine.csv)
+THETA_CONTINUOUS = {"gasoil": (11.846738, 8.3445194, 1.00144), "methanol": (1.7751814, 2.1679831, 1.8575593, 1.8024472, 0.0)}
 
 
 def refine_table(csv_path):
@@ -392,8 +394,8 @@ def refine_table(csv_path):
 def bound_check(csv_path, n=20000, seed=0):
     """Every lower bound against sampled values of its objective (a regression check, not a certificate).
 
-    Samples: ``n`` uniform ``theta``, and points around every ``theta`` returned for the same objective at
-    relative distances 1e-8 to 1e-1. A trajectory in ``Y`` is a feasible point of ``sim``, so ``sim``
+    Samples: ``n`` uniform ``theta``, and points at relative distances 1e-8 to 1e-1 around the continuous-time
+    estimate and around every ``theta`` returned for the same objective (none for RK4: Couenne's is not stored). A trajectory in ``Y`` is a feasible point of ``sim``, so ``sim``
     rows use the reduced objective. ``tol`` covers the digits that the external solvers print."""
     import jax
     import jax.numpy as jnp
@@ -412,8 +414,8 @@ def bound_check(csv_path, n=20000, seed=0):
             f, lo, hi = reduced(P, form), P["tlo"], P["thi"]
         rng = np.random.default_rng(seed)
         X = [rng.uniform(lo, hi, (n, lo.size))]
-        for th in {r["theta"] for r in rows if key(r) == k and r["theta"].strip()}:
-            c = np.array([float(v) for v in th.split()])
+        returned = sorted({r["theta"] for r in rows if key(r) == k and r["theta"].strip()})
+        for c in [np.array(THETA_CONTINUOUS[problem]), *(np.array([float(v) for v in th.split()]) for th in returned)]:
             X += [c[None], c + (hi - lo) * rng.normal(size=(n // 4, lo.size)) * 10.0 ** rng.uniform(-8, -1, (n // 4, 1))]
         X = np.clip(np.concatenate(X), lo, hi)
         g = jax.jit(jax.vmap(f))
