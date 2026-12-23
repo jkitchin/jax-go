@@ -155,7 +155,7 @@ solvers on general problems (see [Limitations](#limitations)).
 Narrated, executed notebooks in [`notebooks/`](notebooks/README.md) walk through
 the relaxations, branch and bound, the test problems, the comparison with
 equation-based solvers, batched throughput and Gaussian-process surrogates
-(01–06), apply it to a process flowsheet built with difflow (16), train tiny neural networks to a certified optimum and map their loss landscape (17–18), then compare jaxglobal with Pyomo model by model (07–13).
+(01–06), apply it to a process flowsheet built with difflow (16), train tiny neural networks to a certified optimum and map their loss landscape (17–18), optimize models that solve equations (19–20), then compare jaxglobal with Pyomo model by model (07–13).
 
 ## How it works
 
@@ -343,6 +343,20 @@ tln4 and loses hadamard_5 and smallinvDAXr5b150-165. Override the default when:
   against 244k and 37 s);
 * an integer problem stalls with a large gap: try `pseudocost` (tln4) or
   `strong` (tln4, tspn05), which solve instances that width does not.
+
+## Implicit functions and ODE models
+
+`jaxglobal.Implicit(F, y_lo, y_hi)` is the function `y(x)` that solves
+`F(x, y) = 0` with `y` in a box, and
+`jaxglobal.BackwardEuler(rhs, y0, times, y_lo, y_hi)` is a backward Euler
+trajectory as a function of its parameters. Both can be used in the objective
+and the constraints like any JAX function, and `minimize` branches only on their
+inputs. An ODE certificate covers the discretized model, not the ODE itself. Both
+are prototypes. Examples:
+[`docs-site/guide/modelling.md`](docs-site/guide/modelling.md#implicit-functions) and
+[`notebooks/20-implicit-models.ipynb`](notebooks/20-implicit-models.ipynb); method and limits:
+[`docs/ANALYSIS-implicit.md`](docs/ANALYSIS-implicit.md),
+[`docs/ANALYSIS-ode.md`](docs/ANALYSIS-ode.md).
 
 ## Gaussian-process surrogates
 
@@ -681,7 +695,8 @@ Any AMPL `.nl` model (text or binary) can be loaded with
   Python `int` bounds (which lowers to a scan), are unrolled by the bounding
   interpreters (at most 10,000 iterations per scan), so the trace and compile
   time grow with the trip count, as with a Python loop. `lax.while_loop` (and
-  `fori_loop` with traced bounds) is not supported, and `lax.cond`/`switch` only
+  `fori_loop` with traced bounds) is not supported (for a loop that solves
+  equations, see [implicit functions](#implicit-functions-and-ode-models)), and `lax.cond`/`switch` only
   on a constant index; use `jnp.where` for a variable-dependent branch. Python
   control flow on static values is fine. An unsupported primitive raises
   `NotImplementedError` naming the primitive.

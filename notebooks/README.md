@@ -1,6 +1,6 @@
 # Notebooks
 
-Executed notebooks with prose, math and figures. Notebooks 01–06, 14 and 15 show how jaxglobal works and how it performs; 16 applies it to a process flowsheet built with difflow; 17–18 train tiny neural networks to a certified optimum and map their loss landscape; 07–13 write the
+Executed notebooks with prose, math and figures. Notebooks 01–06, 14, 15, 19 and 20 show how jaxglobal works and how it performs; 16 applies it to a process flowsheet built with difflow; 17–18 train tiny neural networks to a certified optimum and map their loss landscape; 07–13 write the
 same optimization models in Pyomo and as plain Python/JAX functions for jaxglobal, solve both, and compare objective, certified
 bound, time and status, with Pyomo's strengths (integers, mature solvers, sparse structure, duals, ecosystem) discussed alongside
 jaxglobal's.
@@ -18,6 +18,7 @@ jaxglobal's.
 | `14-noisy-expected-improvement.ipynb` | Global optimization of noisy expected improvement (NEI, [letham2019constrained]) for active learning with noisy measurements: NEI as an average of EI over noise-free fantasy GPs with fixed QMC samples, written with `gp_mean`, `gp_std` and `expected_improvement`; NEI vs EI with noisy and posterior-mean incumbents in 1-D, the number of fantasies, a certified 2-D step against multistart L-BFGS-B, and a 10-step active-learning loop on noisy peaks against EI with the noisy incumbent. |
 | `15-integrated-posterior-variance.ipynb` | Certified maximization of negative integrated posterior variance (NIPV), the active-learning acquisition for an accurate model everywhere, with `integrated_posterior_variance` (from `gp_cov` and `gp_std`): one step in 2-D and 4-D compared with random sampling, sampling + L-BFGS-B, multistart L-BFGS-B and the plain `jnp` formula on time and on the value found (50 repetitions each), and an 8-step loop with the same comparison at every step. |
 | `19-implicit-alphabb.ipynb` | αBB relaxations of an implicit function `y(x)` with `y + y^3 = x`: bounds on `y''` from the implicit function theorem, evaluated with the interval interpreter on the jaxpr of the derivative formula (no Newton iterations in it), checks against sampled ranges, and a small branch-and-bound written in the notebook that finds the global one of two local minima. The library version, `jaxglobal.Implicit`, is described in `docs/ANALYSIS-implicit.md`. |
+| `20-implicit-models.ipynb` | Using `jaxglobal.Implicit` and `jaxglobal.BackwardEuler` with `minimize`: the maximum power point of a partly shaded solar string (three local maxima, a limit on a solved-for state, what a wrong state box does, and the form with the states as variables), and the frequency of a periodic heater fitted to synthetic sensor data (step-size error of a certified fit, and extrapolation from two step sizes). Takes about 5 minutes. |
 
 ## Applications
 
