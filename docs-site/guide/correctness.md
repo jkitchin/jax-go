@@ -79,7 +79,8 @@ nonzero on any wrong or unverified MINLPLib answer.
   Python `int` bounds (which lowers to a scan), are unrolled by the bounding
   interpreters (at most 10,000 iterations per scan), so the trace and compile
   time grow with the trip count, as with a Python loop. `lax.while_loop` (and
-  `fori_loop` with traced bounds) is not supported, and `lax.cond`/`switch` only
+  `fori_loop` with traced bounds) is not supported (for a loop that solves
+  equations, see [implicit functions](modelling.md#implicit-functions)), and `lax.cond`/`switch` only
   on a constant index; use `jnp.where` for a variable-dependent branch. Python
   control flow on static values is fine. An unsupported primitive raises
   `NotImplementedError` naming the primitive.

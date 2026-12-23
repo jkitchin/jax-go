@@ -31,7 +31,8 @@ can use:
   as with a Python loop; `lax.cond`/`switch` on a constant index.
 
 Not supported: `lax.while_loop` (and `fori_loop` with traced bounds, which
-lowers to one), `lax.cond` whose predicate depends on `x` (use `jnp.where`),
+lowers to one; if the loop solves equations, use an
+[implicit function](#implicit-functions) instead), `lax.cond` whose predicate depends on `x` (use `jnp.where`),
 and `dot_general` between two variable-dependent arrays beyond 1-D inner
 products. An unsupported primitive raises `NotImplementedError` naming the
 primitive. Python control flow on static values is fine.
@@ -119,6 +120,104 @@ polynomial of small induced width is solved exactly by variable elimination
 variables are read with `read_nl(path, integers="mask")`, which puts the mask
 in `m.integer`; the default raises `NLError` rather than silently solve the
 continuous relaxation.
+
+## Implicit functions
+
+A model that solves equations inside, such as a Newton loop for a friction
+factor or a circuit's voltages, cannot be traced through its `while_loop`.
+Give jaxglobal the equations instead. `Implicit(F, y_lo, y_hi)` is the
+function `y(x)` that solves `F(x, y) = 0` with `y` in the box `[y_lo, y_hi]`.
+`x` and `y` are 1-D arrays, and `F` returns one residual per entry of `y`.
+
+This example chooses the pipe diameter that minimizes capital plus pumping
+cost. The friction factor `f` comes from the Colebrook equation, solved here for
+`s = 1 / sqrt(f)`:
+
+```python
+import jax.numpy as jnp
+from jaxglobal import Implicit, minimize
+
+rho, mu, Q, eps = 1000.0, 1e-3, 0.05, 4.5e-5   # water, SI units; Q in m3/s
+
+def colebrook(x, s):
+    Re = 4 * rho * Q / (jnp.pi * mu * x[0])
+    return s + 2 * jnp.log10(eps / x[0] / 3.7 + 2.51 * s / Re)
+
+inv_sqrt_f = Implicit(colebrook, [4.0], [12.0])   # create it once, outside the objective
+
+def cost(x):                                       # $ per metre of pipe and year
+    D = x[0]
+    v = 4 * Q / (jnp.pi * D**2)
+    dp = inv_sqrt_f(x)[0] ** -2 / D * rho * v**2 / 2                 # Pa/m
+    return 600 * D**1.5 + dp * Q / 0.7 / 1000 * 8000 * 0.10          # 8000 h, $0.10/kWh
+
+r = minimize(cost, [0.08], [0.6])
+# status='optimal', fun=55.393334, x=[0.171653], 3 nodes
+```
+
+Only `x` is branched on; the solver bounds `y(x)` and its derivatives itself. The
+block can also be used in `ineq` and `eq`, and with `jax.grad`, `jit` and
+`vmap`. Things to know:
+
+* **The box is part of the model.** The block returns `nan`, and `minimize`
+  treats the point as outside the problem, where the equations have no
+  solution in `[y_lo, y_hi]`. Evaluate the block at a few points first.
+* **One solution per box.** With two solutions in the box there is no bound,
+  and the solve does not close. Choose the box to select the solution you want.
+* **Leave slack.** If the optimum lies where a state touches the edge of the
+  box, the gap may not close. Widen the box and state the limit on `y` as a
+  constraint.
+* `F` must be smooth, and may use constants but not traced values: pass
+  everything that varies through `x`.
+* The first solve is slow, because more has to be compiled.
+
+The alternative is to make `y` a variable and pass `F` as `eq`. With few states
+that is often as good or faster; the block helps when there are many states per
+input. The method, its guarantees and measurements are in
+[`docs/ANALYSIS-implicit.md`](https://github.com/jkitchin/jax-go/blob/main/docs/ANALYSIS-implicit.md).
+This feature is a prototype.
+
+## ODE models
+
+An explicit integrator with a fixed number of steps is an ordinary loop and
+needs nothing special ([notebook 10](../notebooks/10-ode-models.ipynb)).
+`BackwardEuler(rhs, y0, times, y_lo, y_hi)` is an implicit alternative: the
+whole backward Euler trajectory is one block, a function of the parameters
+`theta`. It returns an array with one row of states per entry of `times[1:]`.
+
+```python
+import jax.numpy as jnp
+import numpy as np
+from jaxglobal import BackwardEuler, minimize
+from jaxglobal.implicit_ode import grid
+
+def rhs(t, y, theta):                    # a tank with an outlet valve and a varying inflow
+    return 0.5 + 0.3 * jnp.sin(2 * t) - theta[0] * jnp.sqrt(y)
+
+t_obs = np.array([0.0, 1.0, 2.0, 3.0])   # the first entry is the initial time
+level = np.array([1.11, 1.00, 0.72])     # at t_obs[1:]; synthetic, made with theta = 0.6
+
+times, rows = grid(t_obs, 0.25)          # steps of at most 0.25 through t_obs
+tank = BackwardEuler(rhs, [1.0], times, [0.05], [3.0])
+
+def sse(theta):
+    return jnp.sum((tank(theta)[rows, 0] - level) ** 2)
+
+r = minimize(sse, [0.2], [1.2])
+# status='optimal', fun=0.000718, x=[0.5967], 1 node
+```
+
+The state box holds for every time step, and the advice above applies to it.
+
+**The certificate covers the discretized model, not the ODE.** Backward Euler
+has an error proportional to the step, which can move the fitted parameters by more
+than their statistical uncertainty. Compare two step sizes, or fit
+`2 * fine - coarse`, which cancels the leading error.
+[Notebook 20](../notebooks/20-implicit-models.ipynb) does both.
+
+This is also a prototype. Wide parameter boxes and states that vary strongly
+over time can leave it without a useful bound; see the limitations in
+[`docs/ANALYSIS-ode.md`](https://github.com/jkitchin/jax-go/blob/main/docs/ANALYSIS-ode.md).
 
 ## Gaussian-process surrogates
 

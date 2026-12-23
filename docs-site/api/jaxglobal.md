@@ -14,3 +14,13 @@ The top-level package. Importing it turns on 64-bit floats in JAX
 ::: jaxglobal.interval
 
 ::: jaxglobal.MC
+
+## Implicit functions and ODE models
+
+Prototypes; see the [modelling guide](../guide/modelling.md#implicit-functions) for examples.
+
+::: jaxglobal.Implicit
+
+::: jaxglobal.BackwardEuler
+
+::: jaxglobal.implicit_ode.grid

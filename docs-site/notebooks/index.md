@@ -18,6 +18,7 @@ call.
 | [14 Noisy expected improvement](14-noisy-expected-improvement.ipynb) | Active learning with noisy measurements: noisy expected improvement (NEI) as a sum of EI terms over noise-free fantasy GPs, built from `jaxglobal.gp` and maximized with a certificate; NEI vs EI with a noisy incumbent in 1-D, a certified 2-D step checked against multistart L-BFGS-B, and an active-learning loop on noisy peaks. |
 | [15 Integrated posterior variance](15-integrated-posterior-variance.ipynb) | Active learning for a globally accurate model: the NIPV acquisition (`integrated_posterior_variance`, built from `gp_cov` and `gp_std`) maximized with a certificate in 2-D and 4-D, against random sampling, sampling + L-BFGS-B and multistart L-BFGS-B on time and value found, and along an 8-step loop. |
 | [19 Implicit functions](19-implicit-alphabb.ipynb) | αBB relaxations of a function `y(x)` defined by `y + y^3 = x`: interval bounds on `y''` from the implicit function theorem, without Newton iterations in the relaxation, and a small branch-and-bound that finds the global one of two local minima. |
+| [20 Implicit models](20-implicit-models.ipynb) | `Implicit` and `BackwardEuler` in use: the maximum power point of a partly shaded solar string, with a constraint on a solved-for state, and the frequency of a periodic heater fitted to sensor data, with the step-size error of a certified fit and its reduction by extrapolation. |
 
 ## Applications
 
