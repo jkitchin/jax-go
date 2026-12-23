@@ -731,6 +731,7 @@ def _forward(tape, x_bounds, prior, safe=False, guarded=frozenset(), fbad=None):
     """
     vals = {0: MC(x_bounds[0], x_bounds[1], x_bounds[0], x_bounds[1])}
     empty = jnp.array(False)
+    ctx = (SAFE_CTX if safe else CTX)._replace(where_defined=implicit_used(tape))
 
     def read(a):
         return a.val if isinstance(a, Const) else vals[a]
@@ -741,7 +742,7 @@ def _forward(tape, x_bounds, prior, safe=False, guarded=frozenset(), fbad=None):
         if not any(isinstance(v, (MC, Unknown)) for v in invals):
             outs = eqn.primitive.bind(*invals, **eqn.params)
         else:
-            outs = apply_rule(SAFE_CTX if safe else CTX, eqn, invals)
+            outs = apply_rule(ctx, eqn, invals)
         if not eqn.primitive.multiple_results:
             outs = [outs]
         for s, o in zip(node.outs, outs):
@@ -953,6 +954,20 @@ def value_live(tape):
                 mi = np.full(shp, all(m is not None and m.all() for m in ms))
             live[a] = mi if a not in live else live[a] | mi
     return live
+
+
+def implicit_used(tape):
+    """Whether the function is undefined (NaN) wherever a value it uses of an implicit block is: no
+    path from a block to a comparison or a ``jnp.where``, which can be defined where the block is not."""
+    used = {s for node in tape.nodes if node.eqn.primitive.name in ("implicit_solve", "implicit_ode") for s in node.outs}
+    if not used:
+        return False
+    for node in tape.nodes:
+        if any(not isinstance(a, Const) and a in used for a in node.ins):
+            if node.eqn.primitive.name == "select_n" or stops_nan(node):
+                return False
+            used |= set(node.outs)
+    return True
 
 
 def guarded_slots(tape):

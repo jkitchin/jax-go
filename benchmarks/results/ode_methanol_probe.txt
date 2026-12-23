@@ -1,0 +1,73 @@
+# Methanol BE (hmax 0.2, N 16): enclose_trajectory(ode, theta, theta, order=0) on the point box at the
+# reduced incumbent theta = (2.0025183, 2.5434315, 2.4508493, 2.1705535, 0), with different state boxes Y.
+# Steps certified before the first failure (status 1 = state enclosure failed). 2026-12-21, Apple M5.
+point trajectory: min per state [0.00110202 0.14044614 0.07854747] max [0.67665459 0.36112344 0.30040858]
+first steps:
+ [[0.67665459 0.14044614 0.07854747]
+ [0.5922697  0.1762825  0.09969455]
+ [0.51882677 0.20671901 0.11869736]]
+Y=[-0.05, 1.05]  box half-width 0.0: certified steps 0/16, first status 1
+Y=[-0.05, 1.05]  box half-width 0.001: certified steps 0/16, first status 1
+Y=[0.0, 1.05]  box half-width 0.0: certified steps 0/16, first status 1
+Y=[0.0, 1.05]  box half-width 0.001: certified steps 0/16, first status 1
+Y=[0.001, 1.05]  box half-width 0.0: certified steps 0/16, first status 1
+Y=[0.001, 1.05]  box half-width 0.001: certified steps 0/16, first status 1
+Y=[-0.05, 2.0]  box half-width 0.0: certified steps 0/16, first status 1
+Y=[-0.05, 2.0]  box half-width 0.001: certified steps 0/16, first status 1
+Y=[-1.0, 3.0]  box half-width 0.0: certified steps 0/16, first status 1
+Y=[-1.0, 3.0]  box half-width 0.001: certified steps 0/16, first status 1
+Y=[0.01, 1.05]^3: certified steps 0/16
+Y=[0.01, 0.7]^3: certified steps 0/16
+Y=[0.03, 1.05]^3: certified steps 0/16
+Y=[0.03, 0.7]^3: certified steps 0/16
+Y=[0.05, 1.05]^3: certified steps 0/16
+Y=[0.05, 0.7]^3: certified steps 0/16
+Y=[0.07, 1.05]^3: certified steps 0/16
+Y=[0.07, 0.7]^3: certified steps 4/16
+Y=[0.1, 1.05]^3: certified steps 0/16
+Y=[0.1, 0.7]^3: certified steps 0/16
+Y=[0.13, 1.05]^3: certified steps 0/16
+Y=[0.13, 0.7]^3: certified steps 0/16
+
+# ---- probe code (run from the repository root) ----
+# """Methanol BE (h = 0.2): why no box is certified. Point box at the incumbent, several state boxes Y."""
+# import sys
+# import numpy as np
+# import jax.numpy as jnp
+# sys.path.insert(0, "benchmarks")
+# import ode_ab as B
+# from jaxglobal import BackwardEuler
+# from jaxglobal.implicit_ode import enclose_trajectory
+# 
+# th = jnp.array([2.0025183, 2.5434315, 2.4508493, 2.1705535, 0.0])
+# P = B.be_problem("methanol", 0.2)
+# Y = np.asarray(P["ode"](th))
+# print("point trajectory: min per state", Y.min(0), "max", Y.max(0))
+# print("first steps:\n", Y[:3])
+# for ylo, yhi in [([-0.05] * 3, [1.05] * 3), ([0.0] * 3, [1.05] * 3), ([1e-3] * 3, [1.05] * 3), ([-0.05] * 3, [2.0] * 3), ([-1.0] * 3, [3.0] * 3)]:
+#     ode = BackwardEuler(P["rhs"], P["y0"], P["times"], ylo, yhi, name=f"probe_{ylo[0]}_{yhi[0]}")
+#     ode(th)
+#     for w in (0.0, 1e-3):
+#         enc, st = enclose_trajectory(ode, th - w, th + w, 0)
+#         st = np.asarray(st)
+#         ok = int(np.argmax(st != 0)) if np.any(st != 0) else len(st)
+#         print(f"Y=[{ylo[0]}, {yhi[0]}]  box half-width {w}: certified steps {ok}/{len(st)}, first status {st[min(ok, len(st) - 1)]}")
+#
+# """Methanol BE (h = 0.2): certified steps on the point box at the incumbent against the lower end of Y."""
+# import sys
+# import numpy as np
+# import jax.numpy as jnp
+# sys.path.insert(0, "benchmarks")
+# import ode_ab as B
+# from jaxglobal import BackwardEuler
+# from jaxglobal.implicit_ode import enclose_trajectory
+# 
+# th = jnp.array([2.0025183, 2.5434315, 2.4508493, 2.1705535, 0.0])
+# P = B.be_problem("methanol", 0.2)
+# for a in (0.01, 0.03, 0.05, 0.07, 0.1, 0.13):
+#     for yhi in (1.05, 0.7):
+#         ode = BackwardEuler(P["rhs"], P["y0"], P["times"], [a] * 3, [yhi] * 3, name=f"probe2_{a}_{yhi}")
+#         enc, st = enclose_trajectory(ode, th, th, 0)
+#         st = np.asarray(st)
+#         ok = int(np.argmax(st != 0)) if np.any(st != 0) else len(st)
+#         print(f"Y=[{a}, {yhi}]^3: certified steps {ok}/{len(st)}")

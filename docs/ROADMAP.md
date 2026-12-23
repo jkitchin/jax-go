@@ -1053,6 +1053,14 @@ nothing beyond the two models (18d4bad, reverted).
   NN-embedded problems.
 - **ODE models.** Relaxations through `diffrax` solves (unrolled steps,
   discretize-then-relax).
+- **Implicit functions (prototype).** `implicit.Implicit`: `y(x)` with
+  `F(x, y) = 0` as a primitive with a Krawczyk state enclosure, implicit
+  derivatives and a verified linear-system rule, so the existing alphaBB
+  Hessian covers the reduced function and `minimize` branches on `x` only
+  (docs/ANALYSIS-implicit.md). `implicit_ode.BackwardEuler`: a fixed-grid
+  backward Euler trajectory as one primitive (states and first- and
+  second-order sensitivities), for global estimation of the discretized
+  ODE parameters (docs/ANALYSIS-ode.md).
 - **Parametric batches.** Solve 1,000 instances of a problem family in one
   call. No equation-based solver can do this today.
 - **Differentiable optimal value.** `jax.grad` of the certified optimum with

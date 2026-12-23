@@ -1,0 +1,18 @@
+# benchmarks/ode_ab.py, RK4 kinetics models (kinetics.PROBLEMS): where the time goes. One run per line group,
+# JAXGLOBAL_CACHE=0, minimize(q.f, lo, hi, alphabb=AB, time_limit=60, verbose=True), Apple M5, 2026-12-21.
+## gasoil_h0.1, alphabb=True
+[     0.2 s] gasoil_h0.1: 3 variables
+[     0.3 s] objective jaxpr: 100 top-level equations
+[     1.2 s] Hessian jaxpr: 2157 top-level equations
+[   439.8 s] status=time_limit fun=inf lb=-inf nodes=0 msg=time_limit reached while compiling the 'bound' kernel; no bound computed
+process still alive after minimize returned; KILLED at 900 s
+## gasoil_h0.1, alphabb=False
+[     0.4 s] gasoil_h0.1: 3 variables
+[     0.4 s] objective jaxpr: 100 top-level equations
+[     1.4 s] Hessian jaxpr: 2157 top-level equations
+[   440.4 s] status=time_limit fun=inf lb=-inf nodes=0 msg=time_limit reached while compiling the 'bound' kernel; no bound computed
+process still alive after minimize returned; KILLED at 900 s
+## methanol_h0.2, rk4 row of the plan (time_limit 600): no CSV row within the 2400 s subprocess cap; XLA log:
+E1221 11:09:24.601702 23199907 slow_operation_alarm.cc:73] 
+[Compiling module jit_block for CPU] Very slow compile? If you want to file a bug, run with envvar XLA_FLAGS=--xla_dump_to=/tmp/foo and attach the results.
+E1221 11:09:55.800114 23199884 slow_operation_alarm.cc:140] The operation took 2m31.224808s
